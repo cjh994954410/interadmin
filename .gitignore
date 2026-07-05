@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+*.log
+uploads/
+.DS_Store
+Thumbs.db
+*.zip
+*.tar.gz
+client/dist/
+deploy_temp/
+test-full.js
+test-results/
+
+# Harness internals (auto-generated, not for commit)
+.claude/
+test-results/
+server/uploads/
+e2e/*.png
