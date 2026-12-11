@@ -102,7 +102,11 @@ router.beforeEach((to, from, next) => {
 
   // 鉴权 + 模块权限判定集中在 guard.js（纯函数，可单测）
   const redirect = resolveNavigation({
-    to: { name: to.name, requiresAuth: !!to.meta.requiresAuth },
+    to: {
+      name: to.name,
+      path: to.path,
+      requiresAuth: !!to.meta.requiresAuth,
+    },
     isLoggedIn,
     user,
   });

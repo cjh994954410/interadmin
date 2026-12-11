@@ -6,6 +6,8 @@
         <a-select
           v-model:value="recycleModule"
           style="width: 160px"
+          :placeholder="recycleModuleOptions.length ? '请选择模块' : '暂无可回收模块'"
+          :disabled="!recycleModuleOptions.length"
           @change="fetchRecycleBin"
           :options="recycleModuleOptions"
         />
@@ -31,6 +33,13 @@
           record.vendor ||
           "--"
         }}</template>
+        <!-- 模块列：显示菜单中的模块名称，而非内部键值 -->
+        <template v-if="column.key === 'module'">{{
+          recycleModuleLabel(record.__module)
+        }}</template>
+        <template v-if="column.key === 'deletedAt'">{{
+          formatDateTime(record.updatedAt)
+        }}</template>
         <template v-if="column.key === 'action'">
           <a-popconfirm
             title="确认恢复？"
@@ -45,30 +54,35 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { message } from "ant-design-vue";
 import client from "@/api/client";
+import { useAuthStore } from "@/stores/useAuth";
+import { visibleRecycleModules, recycleModuleLabel } from "@/config/menu";
+import { formatDateTime } from "@/utils/datetime";
 
-const recycleModule = ref("customers");
-const recycleModuleOptions = [
-  { value: "customers", label: "客户营销" },
-  { value: "deployments", label: "部署跟踪" },
-  { value: "ops", label: "存量管理" },
-  { value: "materials", label: "测试物料" },
-  { value: "requirements", label: "需求管理" },
-  { value: "partners", label: "服务对接" },
-  { value: "erp", label: "ERP开发" },
-];
+const auth = useAuthStore();
+
+// 菜单中被隐藏（不可见）的模块，不在回收站下拉中展示
+const recycleModuleOptions = computed(() =>
+  visibleRecycleModules(auth.user?.permissions),
+);
+
+const recycleModule = ref(undefined);
 const recycleData = ref([]);
 const recycleLoading = ref(false);
 const recycleColumns = [
   { title: "名称", key: "name" },
-  { title: "模块", dataIndex: "__module", width: 100 },
-  { title: "删除时间", dataIndex: "updatedAt", width: 160 },
+  { title: "模块", key: "module", width: 120 },
+  { title: "删除时间", key: "deletedAt", width: 170 },
   { title: "操作", key: "action", width: 80 },
 ];
 
 async function fetchRecycleBin() {
+  if (!recycleModule.value) {
+    recycleData.value = [];
+    return;
+  }
   recycleLoading.value = true;
   try {
     const res = await client.get(`/recycle/${recycleModule.value}`);
@@ -98,6 +112,23 @@ async function restoreRecycleItem(record) {
     message.error("恢复失败");
   }
 }
+
+// 选项随权限变化：当前选中项被隐藏时自动切到第一个可用模块
+watch(
+  recycleModuleOptions,
+  (opts) => {
+    if (!opts.length) {
+      recycleModule.value = undefined;
+      recycleData.value = [];
+      return;
+    }
+    if (!opts.some((o) => o.value === recycleModule.value)) {
+      recycleModule.value = opts[0].value;
+      fetchRecycleBin();
+    }
+  },
+  { immediate: true },
+);
 
 onMounted(fetchRecycleBin);
 </script>

@@ -15,6 +15,7 @@ const adminPermissions = {
   admin: "edit",
   report: "edit",
   knowledge: "edit",
+  manual: "edit",
 };
 
 (async () => {

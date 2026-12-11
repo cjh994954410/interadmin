@@ -10,9 +10,8 @@
         @click="sidebarOpen = false"
         v-if="sidebarOpen"
       ></div>
-      <div class="sidebar-brand" @click="$router.push('/')">
-        <div class="brand-name">InterAdmin</div>
-        <div class="brand-sub">Internal Management System</div>
+      <div class="sidebar-brand">
+        <div class="brand-name">香蜜支行知识图库</div>
       </div>
       <nav class="sidebar-nav">
         <a
@@ -139,6 +138,7 @@ import { useAuthStore } from "../stores/useAuth";
 import api from "../api";
 import AiChat from "./AiChat.vue";
 import GlobalSearch from "./GlobalSearch.vue";
+import { MENU_ITEMS } from "@/config/menu";
 import {
   HomeOutlined,
   FileTextOutlined,
@@ -243,26 +243,12 @@ const showAdmin = computed(() => perms.value.admin !== "hidden");
 
 const menuItems = computed(() => {
   const p = perms.value;
-  return [
-    { key: "/", label: "首页统计", show: p.dashboard !== "hidden" },
-    {
-      key: "/requirements",
-      label: "需求管理",
-      show: p.requirements !== "hidden",
-    },
-    { key: "/customers", label: "客户营销", show: p.customers !== "hidden" },
-    {
-      key: "/deployments",
-      label: "部署跟踪",
-      show: p.deployments !== "hidden",
-    },
-    { key: "/ops", label: "存量管理", show: p.ops !== "hidden" },
-    { key: "/materials", label: "测试物料", show: p.materials !== "hidden" },
-    { key: "/partners", label: "服务对接", show: p.banks !== "hidden" },
-    { key: "/erp", label: "ERP开发", show: p.erp !== "hidden" },
-    { key: "/manual", label: "部署使用手册", show: true },
-    { key: "/knowledge", label: "业务知识库", show: p.knowledge !== "hidden" },
-  ];
+  // 菜单项来自统一数据源（config/menu.js），回收站模块下拉与之共用
+  return MENU_ITEMS.map((m) => ({
+    key: m.path,
+    label: m.label,
+    show: p[m.perm] !== "hidden",
+  }));
 });
 
 const currentKey = computed(() => route.path);
@@ -300,8 +286,7 @@ function onNavClick(key) {
   flex-direction: column;
   justify-content: center;
   height: var(--header-height);
-  padding: 0 var(--space-5);
-  cursor: pointer;
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--color-sidebar-border);
 }
 .brand-icon {
@@ -318,14 +303,11 @@ function onNavClick(key) {
   flex-shrink: 0;
 }
 .brand-name {
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
   color: var(--color-text);
   line-height: 1.3;
-}
-.brand-sub {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 /* Nav */

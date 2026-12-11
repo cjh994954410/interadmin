@@ -32,15 +32,16 @@ const MANUAL = { name: "Manual", requiresAuth: true };
 describe("路由守卫 resolveNavigation", () => {
   let resolveNavigation;
   let routePermMap;
+  let firstAccessiblePath;
 
   beforeAll(async () => {
-    ({ resolveNavigation, routePermMap } = await loadGuard());
+    ({ resolveNavigation, routePermMap, firstAccessiblePath } = await loadGuard());
   });
 
-  it("权限映射：知识库绑定 knowledge，服务对接绑定 banks，手册不映射", () => {
+  it("权限映射：知识库→knowledge，手册→manual，服务对接→banks，个人设置不映射", () => {
     expect(routePermMap.KnowledgeBase).toBe("knowledge");
+    expect(routePermMap.Manual).toBe("manual");
     expect(routePermMap.PartnersPage).toBe("banks");
-    expect(routePermMap.Manual).toBeUndefined();
     expect(routePermMap.Profile).toBeUndefined();
   });
 
@@ -75,24 +76,87 @@ describe("路由守卫 resolveNavigation", () => {
     ).toEqual({ name: "Login" });
   });
 
-  it("首页与目标均不可见时回登录页（避免无限重定向）", () => {
-    const user = { permissions: perms({ dashboard: "hidden", knowledge: "hidden" }) };
-    expect(resolveNavigation({ to: KB, isLoggedIn: true, user })).toEqual({
-      name: "Login",
-    });
-    // 死循环回归：跳转目标为 Login 后不再继续 redirect
+  it("首页与目标均不可见时落到第一个有权限的页面（不再弹回登录页）", () => {
+    const user = {
+      permissions: perms({
+        dashboard: "hidden",
+        knowledge: "hidden",
+        requirements: "view",
+      }),
+    };
+    const redirect = resolveNavigation({ to: KB, isLoggedIn: true, user });
+    expect(redirect).toEqual({ path: "/requirements" });
+    // 跳转目标本身可见 → 放行，不会二次重定向
     expect(
       resolveNavigation({
-        to: { name: "Login", requiresAuth: false },
+        to: { name: "RequirementsPage", path: "/requirements", requiresAuth: true },
         isLoggedIn: true,
         user,
       }),
     ).toBeNull();
   });
 
-  it("无权限映射的页面（部署使用手册）不受影响", () => {
+  it("所有模块都不可见时落到个人设置页（始终可访问）", () => {
+    const user = {
+      permissions: perms({
+        dashboard: "hidden",
+        requirements: "hidden",
+        customers: "hidden",
+        deployments: "hidden",
+        ops: "hidden",
+        materials: "hidden",
+        banks: "hidden",
+        erp: "hidden",
+        admin: "hidden",
+        knowledge: "hidden",
+        manual: "hidden",
+      }),
+    };
+    expect(resolveNavigation({ to: KB, isLoggedIn: true, user })).toEqual({
+      path: "/profile",
+    });
     expect(
-      resolveNavigation({ to: MANUAL, isLoggedIn: true, user: null }),
+      resolveNavigation({
+        to: { name: "Profile", path: "/profile", requiresAuth: true },
+        isLoggedIn: true,
+        user,
+      }),
+    ).toBeNull();
+  });
+
+  it("firstAccessiblePath：按侧边栏顺序返回首个可见页面", () => {
+    expect(firstAccessiblePath(perms())).toBe("/");
+    expect(firstAccessiblePath(perms({ dashboard: "hidden" }))).toBe(
+      "/requirements",
+    );
+    expect(
+      firstAccessiblePath(perms({ dashboard: "hidden", requirements: "hidden" })),
+    ).toBe("/customers");
+    // 空对象视为「未显式隐藏」，与守卫判定保持一致
+    expect(firstAccessiblePath({})).toBe("/");
+    expect(firstAccessiblePath(null)).toBe("/");
+  });
+
+  it("部署使用手册：manual 可见则放行，hidden 则回首页", () => {
+    expect(
+      resolveNavigation({ to: MANUAL, isLoggedIn: true, user: { permissions: perms() } }),
+    ).toBeNull();
+    expect(
+      resolveNavigation({
+        to: MANUAL,
+        isLoggedIn: true,
+        user: { permissions: perms({ manual: "hidden" }) },
+      }),
+    ).toEqual({ name: "Dashboard" });
+  });
+
+  it("个人设置（无权限映射）不受影响", () => {
+    expect(
+      resolveNavigation({
+        to: { name: "Profile", requiresAuth: true },
+        isLoggedIn: true,
+        user: null,
+      }),
     ).toBeNull();
   });
 });

@@ -64,6 +64,7 @@ async function seed(mongoose) {
       admin: "edit",
       report: "edit",
       knowledge: "edit",
+      manual: "edit",
     },
   });
   const member1 = await User.create({
@@ -83,6 +84,7 @@ async function seed(mongoose) {
       erp: "edit",
       admin: "hidden",
       knowledge: "view",
+      manual: "view",
     },
   });
 

@@ -10,13 +10,16 @@ const logger = require("../logger");
 const response = require("../utils/response");
 const router = express.Router();
 
-// ── 权限辅助：业务知识库（type=knowledge）受 knowledge 权限控制 ──────────
+// ── 权限辅助：文档类型与权限键一一对应 ──────────────────────────────
+//   type=knowledge → permissions.knowledge
+//   type=manual    → permissions.manual
 const PERM_LEVELS = { hidden: -1, view: 0, edit: 1 };
 const MANUAL_TYPES = ["manual", "knowledge"];
+const TYPE_PERM_KEY = { manual: "manual", knowledge: "knowledge" };
 
 async function getUserPermissions(userId) {
   // 不使用 .lean()：让 Mongoose 套用 schema 默认值，
-  // 避免历史用户缺少 knowledge 键时被误判为无权限。
+  // 避免历史用户缺少 knowledge / manual 键时被误判为无权限。
   const user = await User.findById(userId).select("permissions");
   return user?.permissions ? user.permissions.toObject() : null;
 }
@@ -27,18 +30,19 @@ function atLeast(permissions, key, level) {
   return (PERM_LEVELS[value] ?? -1) >= PERM_LEVELS[level];
 }
 
-// 读取：knowledge 类型要求 knowledge >= view；manual 类型仅需登录
+// 读取：对应类型需要该权限 >= view
 async function canViewType(userId, sectionType) {
-  if (sectionType !== "knowledge") return true;
-  return atLeast(await getUserPermissions(userId), "knowledge", "view");
+  const permKey = TYPE_PERM_KEY[sectionType] || "manual";
+  return atLeast(await getUserPermissions(userId), permKey, "view");
 }
 
-// 写入：admin >= edit 可编辑全部；knowledge >= edit 只可编辑知识库
+// 写入：admin >= edit 可编辑全部；对应类型权限 >= edit 只能编辑该类型
 async function canEditType(userId, sectionType) {
   const permissions = await getUserPermissions(userId);
   if (!permissions) return false;
   if (atLeast(permissions, "admin", "edit")) return true;
-  return sectionType === "knowledge" && atLeast(permissions, "knowledge", "edit");
+  const permKey = TYPE_PERM_KEY[sectionType] || "manual";
+  return atLeast(permissions, permKey, "edit");
 }
 
 // 归一化 type 参数：只接受 manual / knowledge，其他（含数组、对象等注入形态）一律 400
@@ -96,7 +100,8 @@ router.get("/", auth, resolveManualType, async (req, res) => {
     if (!(await canViewType(req.userId, req.manualType))) {
       return response.fail(res, "权限不足", 403);
     }
-    const filter = { type: req.manualType };
+    // 只返回未删除的章节（软删除的进回收站）
+    const filter = { type: req.manualType, deleted: { $ne: true } };
     const sections = await ManualSection.find(filter)
       .sort({ category: 1, order: 1 })
       .lean();
@@ -153,7 +158,8 @@ router.put(
   async (req, res) => {
     try {
       const section = await ManualSection.findById(req.params.id);
-      if (!section) return response.fail(res, "章节不存在", 404);
+      if (!section || section.deleted)
+        return response.fail(res, "章节不存在", 404);
       if (!(await canEditType(req.userId, section.type))) {
         return response.fail(res, "权限不足", 403);
       }
@@ -185,11 +191,14 @@ router.delete(
   async (req, res) => {
     try {
       const section = await ManualSection.findById(req.params.id);
-      if (!section) return response.fail(res, "章节不存在", 404);
+      if (!section || section.deleted)
+        return response.fail(res, "章节不存在", 404);
       if (!(await canEditType(req.userId, section.type))) {
         return response.fail(res, "权限不足", 403);
       }
-      await ManualSection.deleteOne({ _id: section._id });
+      // 软删除：进入回收站，可由管理员恢复
+      section.deleted = true;
+      await section.save();
       await logAction(
         req.userId,
         "manual",

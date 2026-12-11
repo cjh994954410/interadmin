@@ -78,11 +78,8 @@
           ><a-form-item label="分类"
             ><a-select
               v-model:value="editForm.category"
-              mode="combobox"
-              placeholder="选择或输入分类"
-              :options="catOptions"
-              allow-clear
-              show-search /></a-form-item
+              placeholder="请选择分类"
+              :options="categoryOptions"></a-select></a-form-item
         ></a-col>
       </a-row>
       <a-row :gutter="12">
@@ -141,10 +138,18 @@ const openCats = ref(new Set());
 const editVisible = ref(false);
 const editingId = ref(null);
 const saving = ref(false);
-const editForm = reactive({ title: "", content: "", category: "通用" });
-const catOptions = computed(() =>
-  Object.keys(grouped.value).map((c) => ({ value: c, label: c })),
-);
+// 业务知识库固定分类：对公 / 个贷
+const CATEGORY_OPTIONS = [
+  { value: "对公", label: "对公" },
+  { value: "个贷", label: "个贷" },
+];
+const categoryOptions = CATEGORY_OPTIONS;
+const DEFAULT_CATEGORY = "对公";
+const editForm = reactive({
+  title: "",
+  content: "",
+  category: DEFAULT_CATEGORY,
+});
 
 const renderedContent = computed(() => {
   if (!activeSection.value?.content)
@@ -189,7 +194,7 @@ function selectSection(s) {
 
 function openCreate() {
   editingId.value = null;
-  Object.assign(editForm, { title: "", content: "", category: "通用" });
+  Object.assign(editForm, { title: "", content: "", category: DEFAULT_CATEGORY });
   editVisible.value = true;
 }
 
@@ -197,7 +202,7 @@ function openEdit(s) {
   editingId.value = s._id;
   editForm.title = s.title;
   editForm.content = s.content || "";
-  editForm.category = s.category || "通用";
+  editForm.category = s.category || DEFAULT_CATEGORY;
   editVisible.value = true;
 }
 

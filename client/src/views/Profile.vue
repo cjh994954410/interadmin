@@ -98,6 +98,7 @@ const permList = [
   { key: "erp", label: "ERP开发" },
   { key: "admin", label: "系统管理" },
   { key: "knowledge", label: "业务知识库" },
+  { key: "manual", label: "部署使用手册" },
 ];
 
 const permLevels = computed(() => auth.user?.permissions || {});

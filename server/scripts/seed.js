@@ -77,6 +77,7 @@ async function seed() {
       admin: "edit",
       report: "edit",
       knowledge: "edit",
+      manual: "edit",
     },
   });
   const member1 = await User.create({
@@ -96,6 +97,7 @@ async function seed() {
       erp: "edit",
       admin: "hidden",
       knowledge: "view",
+      manual: "view",
     },
   });
 

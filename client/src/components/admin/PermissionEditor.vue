@@ -104,6 +104,7 @@ const moduleList = [
   { key: "admin", name: "系统管理" },
   { key: "report", name: "AI报告" },
   { key: "knowledge", name: "业务知识库" },
+  { key: "manual", name: "部署使用手册" },
 ];
 const permColumns = [
   { title: "模块名", dataIndex: "name", key: "name", width: 140 },

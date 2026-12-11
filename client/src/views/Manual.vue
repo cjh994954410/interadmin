@@ -124,7 +124,10 @@ import DOMPurify from "dompurify";
 import api from "../api";
 
 const auth = useAuthStore();
-const showAdmin = computed(() => auth.user?.permissions?.admin === "edit");
+const showAdmin = computed(() => {
+  const p = auth.user?.permissions || {};
+  return p.admin === "edit" || p.manual === "edit";
+});
 
 // Configure marked
 marked.setOptions({ breaks: true, gfm: true });

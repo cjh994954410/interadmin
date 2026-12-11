@@ -7,8 +7,7 @@
     <div class="login-left">
       <div class="left-content">
         <div class="partner-badge">InterAdmin</div>
-        <h1 class="sys-title">Internal Management System</h1>
-        <p class="sys-sub">通用企业内部管理系统</p>
+        <h1 class="sys-title">交通银行香蜜支行知识图库</h1>
       </div>
     </div>
 
@@ -67,6 +66,7 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/useAuth";
+import { firstAccessiblePath } from "../router/guard";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -81,7 +81,8 @@ async function handleLogin() {
   loading.value = false;
   if (ok) {
     await auth.fetchUser();
-    router.push("/");
+    // 首页不可见时落到第一个有权限的页面，避免登录后被弹回登录页
+    router.push(firstAccessiblePath(auth.user?.permissions));
   } else {
     error.value = "用户名或密码错误";
   }
@@ -128,6 +129,13 @@ async function handleLogin() {
   text-align: center;
   padding: 60px;
 }
+
+/* 窄屏收敛内边距，保证标题有足够宽度 */
+@media (max-width: 768px) {
+  .left-content {
+    padding: 24px 16px;
+  }
+}
 .partner-badge {
   display: inline-block;
   font-size: 13px;
@@ -140,18 +148,14 @@ async function handleLogin() {
   text-transform: uppercase;
 }
 .sys-title {
-  font-size: 42px;
+  /* 单行主标题，统一字号：随视口平滑缩放，窄屏不溢出 */
+  font-size: clamp(24px, 2.8vw, 40px);
   font-weight: 700;
   color: #fff;
-  margin: 0 0 12px;
-  letter-spacing: 3px;
-  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.3);
-}
-.sys-sub {
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.5);
   margin: 0;
-  letter-spacing: 1px;
+  letter-spacing: 2px;
+  line-height: 1.25;
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.3);
 }
 
 /* Right glass card */
