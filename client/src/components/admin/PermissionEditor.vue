@@ -99,10 +99,11 @@ const moduleList = [
   { key: "deployments", name: "部署跟踪" },
   { key: "ops", name: "存量管理" },
   { key: "materials", name: "测试物料" },
-  { key: "partners", name: "服务对接" },
+  { key: "banks", name: "服务对接" },
   { key: "erp", name: "ERP开发" },
   { key: "admin", name: "系统管理" },
   { key: "report", name: "AI报告" },
+  { key: "knowledge", name: "业务知识库" },
 ];
 const permColumns = [
   { title: "模块名", dataIndex: "name", key: "name", width: 140 },

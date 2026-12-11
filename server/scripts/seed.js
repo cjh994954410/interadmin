@@ -72,10 +72,11 @@ async function seed() {
       deployments: "edit",
       ops: "edit",
       materials: "edit",
-      partners: "edit",
+      banks: "edit",
       erp: "edit",
       admin: "edit",
       report: "edit",
+      knowledge: "edit",
     },
   });
   const member1 = await User.create({
@@ -91,9 +92,10 @@ async function seed() {
       deployments: "edit",
       ops: "view",
       materials: "view",
-      partners: "view",
+      banks: "view",
       erp: "edit",
       admin: "hidden",
+      knowledge: "view",
     },
   });
 

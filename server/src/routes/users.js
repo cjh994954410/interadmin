@@ -7,6 +7,25 @@ const response = require("../utils/response");
 
 const router = express.Router();
 
+// ── 权限写入校验 ─────────────────────────────────────────────
+// 权限键白名单以 User schema 为唯一来源，避免拼错键被静默丢弃（如历史 partners/banks 问题）
+const PERM_KEYS = Object.keys(User.schema.obj.permissions);
+const {
+  validatePermissions,
+  wouldRemoveLastAdmin,
+} = require("../utils/userPermissions");
+
+async function checkNotLastAdmin(user, nextAdminValue) {
+  if (user?.permissions?.admin !== "edit") return false;
+  if (nextAdminValue === undefined || nextAdminValue === "edit") return false;
+  const otherAdminCount = await User.countDocuments({
+    _id: { $ne: user._id },
+    "permissions.admin": "edit",
+  });
+  return wouldRemoveLastAdmin(user, nextAdminValue, otherAdminCount);
+}
+
+
 // GET /api/users - list all users (admin only)
 router.get("/", auth, requirePermission("admin", "view"), async (req, res) => {
   try {
@@ -35,6 +54,11 @@ router.post("/", auth, requirePermission("admin", "edit"), async (req, res) => {
     const { name, username, branch, permissions } = req.body;
     if (!name || !username || !branch) {
       return response.fail(res, "姓名、用户名和分行不能为空", 400);
+    }
+
+    if (permissions !== undefined) {
+      const permError = validatePermissions(permissions, PERM_KEYS);
+      if (permError) return response.fail(res, permError, 400);
     }
 
     const existing = await User.findOne({ username });
@@ -85,7 +109,23 @@ router.put(
 
       if (name !== undefined) user.name = name;
       if (branch !== undefined) user.branch = branch;
-      if (permissions !== undefined) user.permissions = permissions;
+
+      // 权限采用「按提交的键合并」语义，未提交的键保持不变
+      const permChanges = [];
+      if (permissions !== undefined) {
+        const permError = validatePermissions(permissions, PERM_KEYS);
+        if (permError) return response.fail(res, permError, 400);
+        if (await checkNotLastAdmin(user, permissions.admin)) {
+          return response.fail(res, "不能移除最后一个拥有系统管理编辑权限的账号", 400);
+        }
+        if (!user.permissions) user.permissions = {};
+        for (const [key, value] of Object.entries(permissions)) {
+          const before = user.permissions[key];
+          if (before !== value) permChanges.push(`${key}: ${before}→${value}`);
+          user.permissions[key] = value;
+        }
+      }
+
       if (status !== undefined) user.status = status;
       if (password !== undefined) user.password = password;
 
@@ -95,7 +135,8 @@ router.put(
         req.userId,
         "users",
         "update",
-        `更新用户: ${user.username}`,
+        `更新用户: ${user.username}` +
+          (permChanges.length ? ` | 权限变更 ${permChanges.join(", ")}` : ""),
         req.ip,
       );
 

@@ -94,9 +94,10 @@ const permList = [
   { key: "deployments", label: "部署跟踪" },
   { key: "ops", label: "存量管理" },
   { key: "materials", label: "测试物料" },
-  { key: "partners", label: "服务对接" },
+  { key: "banks", label: "服务对接" },
   { key: "erp", label: "ERP开发" },
   { key: "admin", label: "系统管理" },
+  { key: "knowledge", label: "业务知识库" },
 ];
 
 const permLevels = computed(() => auth.user?.permissions || {});

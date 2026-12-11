@@ -52,6 +52,11 @@ const userSchema = new mongoose.Schema(
         enum: ["hidden", "view", "edit"],
         default: "hidden",
       },
+      knowledge: {
+        type: String,
+        enum: ["hidden", "view", "edit"],
+        default: "view",
+      },
     },
     lastLoginAt: Date,
     failedLogins: { type: Number, default: 0 },

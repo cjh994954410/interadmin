@@ -1,12 +1,55 @@
 const express = require("express");
 const multer = require("multer");
+const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
-const { auth, requirePermission, logAction } = require("../middleware/auth");
+const { auth, logAction } = require("../middleware/auth");
 const ManualSection = require("../models/ManualSection");
+const User = require("../models/User");
 const logger = require("../logger");
 const response = require("../utils/response");
 const router = express.Router();
+
+// ── 权限辅助：业务知识库（type=knowledge）受 knowledge 权限控制 ──────────
+const PERM_LEVELS = { hidden: -1, view: 0, edit: 1 };
+const MANUAL_TYPES = ["manual", "knowledge"];
+
+async function getUserPermissions(userId) {
+  // 不使用 .lean()：让 Mongoose 套用 schema 默认值，
+  // 避免历史用户缺少 knowledge 键时被误判为无权限。
+  const user = await User.findById(userId).select("permissions");
+  return user?.permissions ? user.permissions.toObject() : null;
+}
+
+function atLeast(permissions, key, level) {
+  const value = permissions?.[key];
+  if (!value) return false; // 缺失即视为无权限（失败关闭）
+  return (PERM_LEVELS[value] ?? -1) >= PERM_LEVELS[level];
+}
+
+// 读取：knowledge 类型要求 knowledge >= view；manual 类型仅需登录
+async function canViewType(userId, sectionType) {
+  if (sectionType !== "knowledge") return true;
+  return atLeast(await getUserPermissions(userId), "knowledge", "view");
+}
+
+// 写入：admin >= edit 可编辑全部；knowledge >= edit 只可编辑知识库
+async function canEditType(userId, sectionType) {
+  const permissions = await getUserPermissions(userId);
+  if (!permissions) return false;
+  if (atLeast(permissions, "admin", "edit")) return true;
+  return sectionType === "knowledge" && atLeast(permissions, "knowledge", "edit");
+}
+
+// 归一化 type 参数：只接受 manual / knowledge，其他（含数组、对象等注入形态）一律 400
+function resolveManualType(req, res, next) {
+  const raw = req.query.type === undefined ? "manual" : req.query.type;
+  if (typeof raw !== "string" || !MANUAL_TYPES.includes(raw)) {
+    return response.fail(res, "非法的 type 参数", 400);
+  }
+  req.manualType = raw;
+  next();
+}
 
 // Ensure uploads dir exists (best-effort)
 const manualUploadsDir = path.join(__dirname, "../../public/uploads/manual");
@@ -15,17 +58,45 @@ try {
     fs.mkdirSync(manualUploadsDir, { recursive: true });
 } catch (_) {}
 
-// Image upload
+// 图片上传：仅允许图片类型，文件名随机化，避免同源脚本/可枚举 URL
+const ALLOWED_IMAGE_MIME = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+const MIME_EXT = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+};
+
 const storage = multer.diskStorage({
   destination: manualUploadsDir,
-  filename: (req, file, cb) => cb(null, Date.now() + "-" + file.originalname),
+  filename: (req, file, cb) => {
+    const ext = MIME_EXT[file.mimetype] || "";
+    cb(null, crypto.randomUUID() + ext);
+  },
 });
-const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!ALLOWED_IMAGE_MIME.has(file.mimetype)) {
+      return cb(new Error("仅支持 png/jpeg/gif/webp 图片"));
+    }
+    cb(null, true);
+  },
+});
 
 // GET /api/manual — list sections, optional ?type=manual|knowledge
-router.get("/", auth, async (req, res) => {
+router.get("/", auth, resolveManualType, async (req, res) => {
   try {
-    const filter = { type: req.query.type || "manual" };
+    if (!(await canViewType(req.userId, req.manualType))) {
+      return response.fail(res, "权限不足", 403);
+    }
+    const filter = { type: req.manualType };
     const sections = await ManualSection.find(filter)
       .sort({ category: 1, order: 1 })
       .lean();
@@ -41,17 +112,24 @@ router.get("/", auth, async (req, res) => {
   }
 });
 
-// POST /api/manual — create section (edit permission)
-router.post("/", auth, requirePermission("admin", "edit"), async (req, res) => {
+// POST /api/manual — create section（admin.edit 或 knowledge.edit）
+router.post("/", auth, async (req, res) => {
   try {
     const { title, content, category, order, type } = req.body;
     if (!title) return response.fail(res, "标题不能为空", 400);
+    if (type !== undefined && !MANUAL_TYPES.includes(type)) {
+      return response.fail(res, "非法的 type 参数", 400);
+    }
+    const sectionType = type === "knowledge" ? "knowledge" : "manual";
+    if (!(await canEditType(req.userId, sectionType))) {
+      return response.fail(res, "权限不足", 403);
+    }
     const section = new ManualSection({
       title,
       content: content || "",
       category: category || "通用",
       order: order || 0,
-      type: type || "manual",
+      type: sectionType,
     });
     await section.save();
     await logAction(
@@ -68,15 +146,17 @@ router.post("/", auth, requirePermission("admin", "edit"), async (req, res) => {
   }
 });
 
-// PUT /api/manual/:id — update section
+// PUT /api/manual/:id — update section（按文档 type 鉴权）
 router.put(
   "/:id",
   auth,
-  requirePermission("admin", "edit"),
   async (req, res) => {
     try {
       const section = await ManualSection.findById(req.params.id);
       if (!section) return response.fail(res, "章节不存在", 404);
+      if (!(await canEditType(req.userId, section.type))) {
+        return response.fail(res, "权限不足", 403);
+      }
       const { title, content, category, order } = req.body;
       if (title !== undefined) section.title = title;
       if (content !== undefined) section.content = content;
@@ -98,15 +178,18 @@ router.put(
   },
 );
 
-// DELETE /api/manual/:id — delete section
+// DELETE /api/manual/:id — delete section（先鉴权再删除）
 router.delete(
   "/:id",
   auth,
-  requirePermission("admin", "edit"),
   async (req, res) => {
     try {
-      const section = await ManualSection.findByIdAndDelete(req.params.id);
+      const section = await ManualSection.findById(req.params.id);
       if (!section) return response.fail(res, "章节不存在", 404);
+      if (!(await canEditType(req.userId, section.type))) {
+        return response.fail(res, "权限不足", 403);
+      }
+      await ManualSection.deleteOne({ _id: section._id });
       await logAction(
         req.userId,
         "manual",
@@ -122,20 +205,36 @@ router.delete(
   },
 );
 
-// POST /api/manual/upload — upload image
+// 上传：先鉴权再落盘，避免无权限用户写文件
+async function requireKnowledgeEditor(req, res, next) {
+  try {
+    if (!(await canEditType(req.userId, "knowledge"))) {
+      return response.fail(res, "权限不足", 403);
+    }
+    next();
+  } catch (err) {
+    logger.error("Upload permission check failed", { error: err.message });
+    response.fail(res, "权限校验失败", 500);
+  }
+}
+
+// POST /api/manual/upload — upload image（admin.edit 或 knowledge.edit）
 router.post(
   "/upload",
   auth,
-  requirePermission("admin", "edit"),
-  upload.single("file"),
-  async (req, res) => {
-    try {
-      if (!req.file) return response.fail(res, "请选择文件", 400);
-      const url = "/uploads/manual/" + req.file.filename;
-      response.success(res, { url });
-    } catch (err) {
-      response.fail(res, "上传失败");
-    }
+  requireKnowledgeEditor,
+  (req, res, next) => {
+    upload.single("file")(req, res, (err) => {
+      if (err) {
+        logger.warn("Upload rejected", { error: err.message });
+        return response.fail(res, err.message || "上传失败", 400);
+      }
+      next();
+    });
+  },
+  (req, res) => {
+    if (!req.file) return response.fail(res, "请选择文件", 400);
+    response.success(res, { url: "/uploads/manual/" + req.file.filename });
   },
 );
 

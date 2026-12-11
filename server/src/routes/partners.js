@@ -6,7 +6,7 @@ const logger = require("../logger");
 const response = require("../utils/response");
 const router = express.Router();
 
-router.get("/", auth, requirePermission("partners", "view"), async (req, res) => {
+router.get("/", auth, requirePermission("banks", "view"), async (req, res) => {
   try {
     const result = await paginate(Bank, req.query, {
       searchFields: ["name"],
@@ -19,7 +19,7 @@ router.get("/", auth, requirePermission("partners", "view"), async (req, res) =>
   }
 });
 
-router.post("/", auth, requirePermission("partners", "edit"), async (req, res) => {
+router.post("/", auth, requirePermission("banks", "edit"), async (req, res) => {
   try {
     let {
       name,
@@ -64,7 +64,7 @@ router.post("/", auth, requirePermission("partners", "edit"), async (req, res) =
 router.put(
   "/:id",
   auth,
-  requirePermission("partners", "edit"),
+  requirePermission("banks", "edit"),
   async (req, res) => {
     try {
       const partner = await Bank.findById(req.params.id);
@@ -111,7 +111,7 @@ router.put(
 router.put(
   "/:id/delete",
   auth,
-  requirePermission("partners", "edit"),
+  requirePermission("banks", "edit"),
   async (req, res) => {
     try {
       const item = await Bank.findByIdAndUpdate(
@@ -137,7 +137,7 @@ router.put(
 router.post(
   "/batch",
   auth,
-  requirePermission("partners", "edit"),
+  requirePermission("banks", "edit"),
   async (req, res) => {
     try {
       const { ids, action } = req.body;

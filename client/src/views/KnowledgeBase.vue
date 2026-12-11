@@ -124,7 +124,10 @@ import DOMPurify from "dompurify";
 import api from "../api";
 
 const auth = useAuthStore();
-const showAdmin = computed(() => auth.user?.permissions?.admin !== "hidden");
+const showAdmin = computed(() => {
+  const p = auth.user?.permissions || {};
+  return p.admin === "edit" || p.knowledge === "edit";
+});
 
 // Configure marked
 marked.setOptions({ breaks: true, gfm: true });
@@ -151,7 +154,8 @@ const renderedContent = computed(() => {
 
 const previewContent = computed(() => {
   if (!editForm.content) return '<p style="color:#94a3b8">预览区域</p>';
-  return marked(editForm.content);
+  // 预览同样必须消毒，否则编辑者可注入脚本攻击打开编辑框的管理员
+  return DOMPurify.sanitize(marked(editForm.content));
 });
 
 async function fetchManual() {

@@ -258,10 +258,10 @@ const menuItems = computed(() => {
     },
     { key: "/ops", label: "存量管理", show: p.ops !== "hidden" },
     { key: "/materials", label: "测试物料", show: p.materials !== "hidden" },
-    { key: "/partners", label: "服务对接", show: p.partners !== "hidden" },
+    { key: "/partners", label: "服务对接", show: p.banks !== "hidden" },
     { key: "/erp", label: "ERP开发", show: p.erp !== "hidden" },
     { key: "/manual", label: "部署使用手册", show: true },
-    { key: "/knowledge", label: "业务知识库", show: true },
+    { key: "/knowledge", label: "业务知识库", show: p.knowledge !== "hidden" },
   ];
 });
 

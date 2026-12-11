@@ -105,7 +105,20 @@ app.use(
 );
 
 app.use(express.json({ limit: config.jsonBodyLimit }));
-app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
+
+// 上传目录静态服务：非图片文件强制下载，避免 html/svg 等被同源执行
+const uploadStaticOptions = {
+  setHeaders(res, filePath) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!/\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(filePath)) {
+      res.setHeader("Content-Disposition", "attachment");
+    }
+  },
+};
+app.use(
+  "/uploads",
+  express.static(path.join(__dirname, "..", "uploads"), uploadStaticOptions),
+);
 
 // MongoDB connection with retry
 let retries = 0;
@@ -165,10 +178,13 @@ app.use("/api/config", require("./routes/config"));
 app.use("/api/recycle", require("./routes/recycle"));
 app.use("/api/manual", require("./routes/manual"));
 
-// Serve uploads
+// Serve uploads（与上方同源目录，复用同一安全响应头策略）
 app.use(
   "/uploads",
-  express.static(path.join(__dirname, "..", "public", "uploads")),
+  express.static(
+    path.join(__dirname, "..", "public", "uploads"),
+    uploadStaticOptions,
+  ),
 );
 
 // Global error handler (MUST be after all routes)

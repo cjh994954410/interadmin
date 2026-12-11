@@ -1,20 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
-
-// Module-to-permission-key mapping for route guards
-const routePermMap = {
-  Dashboard: "dashboard",
-  RequirementsPage: "requirements",
-  CustomersPage: "customers",
-  DeploymentsPage: "deployments",
-  OpsPage: "ops",
-  MaterialsPage: "materials",
-  PartnersPage: "partners",
-  ErpPage: "erp",
-  AdminPage: "admin",
-  Manual: "dashboard",
-  KnowledgeBase: "dashboard",
-  Profile: "dashboard",
-};
+import { resolveNavigation } from "./guard";
 
 const routes = [
   {
@@ -107,30 +92,21 @@ router.beforeEach((to, from, next) => {
     localStorage.getItem("isLoggedIn") === "1" ||
     !!localStorage.getItem("token");
 
-  // Auth check
-  if (to.meta.requiresAuth && !isLoggedIn) {
-    return next({ name: "Login" });
+  let user = null;
+  try {
+    const cached = localStorage.getItem("user");
+    if (cached) user = JSON.parse(cached);
+  } catch (_) {
+    /* 缓存损坏时按未登录权限处理 */
   }
 
-  // Permission check for authenticated routes
-  if (to.meta.requiresAuth && isLoggedIn && to.name && routePermMap[to.name]) {
-    const permKey = routePermMap[to.name];
-
-    let user = null;
-    try {
-      const cached = localStorage.getItem("user");
-      if (cached) user = JSON.parse(cached);
-    } catch (_) {
-      /* ignore */
-    }
-
-    if (user && user.permissions) {
-      const perm = user.permissions[permKey];
-      if (perm === "hidden") {
-        return next({ name: "Dashboard" });
-      }
-    }
-  }
+  // 鉴权 + 模块权限判定集中在 guard.js（纯函数，可单测）
+  const redirect = resolveNavigation({
+    to: { name: to.name, requiresAuth: !!to.meta.requiresAuth },
+    isLoggedIn,
+    user,
+  });
+  if (redirect) return next(redirect);
 
   next();
 });

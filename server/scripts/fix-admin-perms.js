@@ -14,6 +14,7 @@ const adminPermissions = {
   erp: "edit",
   admin: "edit",
   report: "edit",
+  knowledge: "edit",
 };
 
 (async () => {
