@@ -12,29 +12,57 @@
           ><plus-outlined /> 新增</a-button
         >
       </div>
+      <!-- 产品检索：模糊搜索产品名称，点击结果进入详情 -->
+      <div class="toc-search">
+        <a-input
+          v-model:value="keyword"
+          placeholder="搜索产品名称"
+          allow-clear
+        >
+          <template #prefix><search-outlined /></template>
+        </a-input>
+      </div>
       <div class="toc-list">
-        <template v-for="(sections, cat) in grouped" :key="cat">
-          <div class="toc-cat" @click="toggleCat(cat)">
-            <span class="toc-cat-arrow">{{
-              openCats.has(cat) ? "▾" : "▸"
-            }}</span>
-            {{ cat }}
-            <span class="toc-cat-cnt">{{ sections.length }}</span>
+        <!-- 搜索模式：展示命中的产品名称列表 -->
+        <template v-if="keyword.trim()">
+          <div v-for="s in searchResults" :key="s._id" class="toc-item toc-result" :class="{ active: activeId === s._id }" @click="selectFromSearch(s)">
+            <span class="toc-result-title">{{ s.title }}</span>
+            <span class="toc-result-cat">{{ s.category }}</span>
           </div>
-          <template v-if="openCats.has(cat)">
-            <div
-              v-for="s in sections"
-              :key="s._id"
-              class="toc-item"
-              :class="{ active: activeId === s._id }"
-              @click="selectSection(s)"
-            >
-              {{ s.title }}
+          <div v-if="!searchResults.length" class="toc-search-empty">
+            未找到匹配的产品
+          </div>
+        </template>
+        <!-- 浏览模式：按分类折叠展示 -->
+        <template v-else>
+          <template v-for="(sections, cat) in grouped" :key="cat">
+            <div class="toc-cat" @click="toggleCat(cat)">
+              <span class="toc-cat-arrow">{{
+                openCats.has(cat) ? "▾" : "▸"
+              }}</span>
+              {{ cat }}
+              <span class="toc-cat-cnt">{{ sections.length }}</span>
             </div>
+            <template v-if="openCats.has(cat)">
+              <div
+                v-for="s in sections"
+                :key="s._id"
+                class="toc-item"
+                :class="{ active: activeId === s._id }"
+                @click="selectSection(s)"
+              >
+                {{ s.title }}
+              </div>
+            </template>
           </template>
         </template>
       </div>
-      <div v-if="!Object.keys(grouped).length" class="toc-empty">暂无内容</div>
+      <div
+        v-if="!keyword.trim() && !Object.keys(grouped).length"
+        class="toc-empty"
+      >
+        暂无内容
+      </div>
     </aside>
 
     <!-- Right Content -->
@@ -115,10 +143,11 @@
 import { ref, reactive, computed, onMounted } from "vue";
 import { useAuthStore } from "../stores/useAuth";
 import { message } from "ant-design-vue";
-import { PlusOutlined } from "@ant-design/icons-vue";
+import { PlusOutlined, SearchOutlined } from "@ant-design/icons-vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import api from "../api";
+import { searchProducts } from "../utils/kbSearch";
 
 const auth = useAuthStore();
 const showAdmin = computed(() => {
@@ -134,6 +163,17 @@ const flatSections = ref([]);
 const activeId = ref(null);
 const activeSection = ref(null);
 const openCats = ref(new Set());
+
+// 产品检索
+const keyword = ref("");
+const searchResults = computed(() =>
+  searchProducts(grouped.value, keyword.value),
+);
+// 点击搜索结果：打开该产品详情，并退出搜索态回到目录
+function selectFromSearch(section) {
+  selectSection(section);
+  keyword.value = "";
+}
 
 const editVisible = ref(false);
 const editingId = ref(null);
@@ -303,6 +343,39 @@ onMounted(() => {
   flex: 1;
   overflow-y: auto;
   padding: var(--space-2) 0;
+}
+/* 产品检索框 */
+.toc-search {
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+/* 搜索结果列表 */
+.toc-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: var(--space-4);
+}
+.toc-result-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toc-result-cat {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0 6px;
+  line-height: 16px;
+}
+.toc-search-empty {
+  padding: 24px var(--space-4);
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 .toc-cat {
   padding: 8px var(--space-4);
