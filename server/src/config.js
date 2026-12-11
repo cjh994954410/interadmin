@@ -34,8 +34,14 @@ module.exports = {
   // Password policy
   passwordMinLength: 8,
 
-  // CORS
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  // CORS — comma-separated list of allowed origins (localhost + 127.0.0.1 both work)
+  corsOrigins: (
+    process.env.CORS_ORIGIN ||
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+  )
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
 
   // Upload limits
   uploadFileSizeLimit: 50 * 1024 * 1024, // 50MB

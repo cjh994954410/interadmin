@@ -52,9 +52,11 @@ app.use((req, res, next) => {
   if (["POST", "PUT", "DELETE", "PATCH"].includes(req.method)) {
     const origin = req.get("Origin") || req.get("Referer");
     if (origin) {
-      const allowed = config.corsOrigin;
-      // Allow if origin matches configured CORS origin
-      if (allowed !== "*" && !origin.startsWith(allowed)) {
+      // Allow if origin matches any configured CORS origin
+      const allowed = config.corsOrigins.some(
+        (o) => o === "*" || origin.startsWith(o),
+      );
+      if (!allowed) {
         logger.warn("CSRF check failed", {
           origin,
           method: req.method,
@@ -92,7 +94,12 @@ app.use((req, res, next) => {
 // CORS — restrict to configured origin in production
 app.use(
   cors({
-    origin: config.corsOrigin,
+    origin: (origin, callback) => {
+      // Allow requests without an Origin header (same-origin, curl, server-to-server)
+      if (!origin) return callback(null, true);
+      if (config.corsOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error("Not allowed by CORS"));
+    },
     credentials: true,
   }),
 );
