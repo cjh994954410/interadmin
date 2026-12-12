@@ -122,6 +122,7 @@ import { PlusOutlined } from "@ant-design/icons-vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import api from "../api";
+import { compressImage, formatSize } from "../utils/imageCompress";
 
 const auth = useAuthStore();
 const showAdmin = computed(() => {
@@ -250,12 +251,18 @@ async function deleteSection(id) {
 
 async function handleUpload(file) {
   try {
-    const res = await api.manual.upload(file);
+    const { file: upload, compressed, originalSize, size } =
+      await compressImage(file);
+    const res = await api.manual.upload(upload);
     const url = res.data?.url || res.url;
-    editForm.content += `\n![${file.name}](${url})`;
-    message.success("图片已上传");
+    editForm.content += `\n![${upload.name}](${url})`;
+    message.success(
+      compressed
+        ? `图片已压缩并上传（${formatSize(originalSize)} → ${formatSize(size)}）`
+        : "图片已上传",
+    );
   } catch (e) {
-    message.error("上传失败");
+    message.error(e?.response?.data?.message || "上传失败");
   }
   return false;
 }

@@ -79,11 +79,13 @@ const TAG_STYLES = {
     "margin:2px;display:inline-flex;align-items:center;gap:4px;background:#fff7e6;border:1px solid #ffd591;border-radius:4px;padding:2px 8px;font-size:12px",
   apiFunctions:
     "margin:2px;display:inline-flex;align-items:center;gap:4px;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:4px;padding:2px 8px;font-size:12px",
+  knowledgeCategories:
+    "margin:2px;display:inline-flex;align-items:center;gap:4px;background:#fff1f0;border:1px solid #ffa39e;border-radius:4px;padding:2px 8px;font-size:12px",
 };
 
 const sections = [
   {
-    key: "partners",
+    key: "banks",
     label: "合作伙伴列表",
     batchable: false,
     tagStyle: TAG_STYLES.banks,
@@ -118,6 +120,12 @@ const sections = [
     batchable: false,
     tagStyle: TAG_STYLES.apiFunctions,
   },
+  {
+    key: "knowledgeCategories",
+    label: "业务知识库分类（新增章节时的下拉选项）",
+    batchable: false,
+    tagStyle: TAG_STYLES.knowledgeCategories,
+  },
 ];
 
 const dictData = ref({
@@ -127,6 +135,7 @@ const dictData = ref({
   products: [],
   erpVendors: [],
   apiFunctions: [],
+  knowledgeCategories: [],
 });
 const dictLoading = ref(false);
 const dictSaving = ref(false);
@@ -193,6 +202,7 @@ async function saveDict() {
       products: dictData.value.products,
       erpVendors: dictData.value.erpVendors,
       apiFunctions: dictData.value.apiFunctions,
+      knowledgeCategories: dictData.value.knowledgeCategories,
     });
     await dictStore.refreshDict();
     message.success("数据字典保存成功");

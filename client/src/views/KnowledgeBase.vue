@@ -148,8 +148,16 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import api from "../api";
 import { searchProducts } from "../utils/kbSearch";
+import { compressImage, formatSize } from "../utils/imageCompress";
+import { useDictStore } from "../stores/useDict";
+import {
+  resolveKnowledgeCategories,
+  buildCategoryOptions,
+  DEFAULT_KNOWLEDGE_CATEGORIES,
+} from "../utils/knowledgeCategories";
 
 const auth = useAuthStore();
+const dictStore = useDictStore();
 const showAdmin = computed(() => {
   const p = auth.user?.permissions || {};
   return p.admin === "edit" || p.knowledge === "edit";
@@ -178,18 +186,21 @@ function selectFromSearch(section) {
 const editVisible = ref(false);
 const editingId = ref(null);
 const saving = ref(false);
-// 业务知识库固定分类：对公 / 个贷
-const CATEGORY_OPTIONS = [
-  { value: "对公", label: "对公" },
-  { value: "个贷", label: "个贷" },
-];
-const categoryOptions = CATEGORY_OPTIONS;
-const DEFAULT_CATEGORY = "对公";
 const editForm = reactive({
   title: "",
   content: "",
-  category: DEFAULT_CATEGORY,
+  category: "",
 });
+
+// 分类选项来自「系统管理 → 数据字典」中的 knowledgeCategories
+const knowledgeCategoryList = computed(() =>
+  resolveKnowledgeCategories(dictStore.knowledgeCategories),
+);
+const categoryOptions = computed(() =>
+  buildCategoryOptions(knowledgeCategoryList.value, editForm.category),
+);
+const defaultCategory = () =>
+  knowledgeCategoryList.value[0] || DEFAULT_KNOWLEDGE_CATEGORIES[0];
 
 const renderedContent = computed(() => {
   if (!activeSection.value?.content)
@@ -234,7 +245,7 @@ function selectSection(s) {
 
 function openCreate() {
   editingId.value = null;
-  Object.assign(editForm, { title: "", content: "", category: DEFAULT_CATEGORY });
+  Object.assign(editForm, { title: "", content: "", category: defaultCategory() });
   editVisible.value = true;
 }
 
@@ -242,7 +253,7 @@ function openEdit(s) {
   editingId.value = s._id;
   editForm.title = s.title;
   editForm.content = s.content || "";
-  editForm.category = s.category || DEFAULT_CATEGORY;
+  editForm.category = s.category || defaultCategory();
   editVisible.value = true;
 }
 
@@ -296,17 +307,28 @@ async function deleteSection(id) {
 
 async function handleUpload(file) {
   try {
-    const res = await api.manual.upload(file);
+    // 超过大小上限的图片先在浏览器端压缩，避免后端返回 File too large
+    const { file: upload, compressed, originalSize, size } =
+      await compressImage(file);
+    const res = await api.manual.upload(upload);
     const url = res.data?.url || res.url;
-    editForm.content += `\n![${file.name}](${url})`;
-    message.success("图片已上传");
+    editForm.content += `\n![${upload.name}](${url})`;
+    message.success(
+      compressed
+        ? `图片已压缩并上传（${formatSize(originalSize)} → ${formatSize(size)}）`
+        : "图片已上传",
+    );
   } catch (e) {
-    message.error("上传失败");
+    // 显示后端返回的具体原因（如仅支持 png/jpeg/gif/webp、权限不足、文件过大）
+    message.error(e?.response?.data?.message || "上传失败");
   }
   return false;
 }
 
-onMounted(() => {
+onMounted(async () => {
+  // 分类选项由数据字典维护
+  await dictStore.fetchDict();
+  if (!editForm.category) editForm.category = defaultCategory();
   fetchManual();
 });
 </script>

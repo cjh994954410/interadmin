@@ -60,34 +60,6 @@
           <GlobalSearch />
         </div>
         <MenuOutlined class="hamburger" @click="sidebarOpen = !sidebarOpen" />
-        <a-badge :count="notifTotal" :overflow-count="99" size="small">
-          <BellOutlined class="bell-icon" @click="notifOpen = !notifOpen" />
-        </a-badge>
-        <div v-if="notifOpen" class="notif-dropdown">
-          <div
-            v-if="notifItems.length === 0"
-            style="
-              padding: 16px;
-              text-align: center;
-              color: var(--color-text-muted);
-              font-size: 13px;
-            "
-          >
-            暂无待处理事项
-          </div>
-          <div
-            v-for="n in notifItems"
-            :key="n.msg"
-            class="notif-item"
-            @click="
-              $router.push(n.link);
-              notifOpen = false;
-            "
-          >
-            <span class="notif-dot" :class="n.type"></span>
-            <span>{{ n.msg }}</span>
-          </div>
-        </div>
       </header>
       <div class="content">
         <slot />
@@ -135,7 +107,6 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "../stores/useAuth";
-import api from "../api";
 import AiChat from "./AiChat.vue";
 import GlobalSearch from "./GlobalSearch.vue";
 import { MENU_ITEMS } from "@/config/menu";
@@ -151,7 +122,6 @@ import {
   SettingOutlined,
   BookOutlined,
   ReadOutlined,
-  BellOutlined,
   MenuOutlined,
 } from "@ant-design/icons-vue";
 
@@ -173,26 +143,11 @@ const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
 const userMenuOpen = ref(false);
-const notifOpen = ref(false);
 const sidebarOpen = ref(false);
 const shortcutsOpen = ref(false);
-const notifItems = ref([]);
-const notifTotal = ref(0);
-
-async function fetchNotifications() {
-  try {
-    const res = await api.notifications.get();
-    const d = res.data || res;
-    notifItems.value = d.items || [];
-    notifTotal.value = d.total || 0;
-  } catch (e) {}
-}
 
 onMounted(async () => {
   if (auth.isLoggedIn && !auth.user) await auth.fetchUser();
-  if (auth.isLoggedIn) {
-    fetchNotifications();
-  }
 });
 
 function toggleUserMenu() {
@@ -212,7 +167,6 @@ const shortcuts = [
 ];
 function onKeydown(e) {
   if (e.key === "Escape") {
-    notifOpen.value = false;
     userMenuOpen.value = false;
   }
   if (e.key === "?" && !e.target.closest("input,textarea,[contenteditable]")) {
@@ -461,51 +415,7 @@ function onNavClick(key) {
   margin: 0 auto;
 }
 
-/* Notifications */
-.notif-dropdown {
-  position: absolute;
-  top: 48px;
-  right: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  width: 300px;
-  max-height: 400px;
-  overflow-y: auto;
-  z-index: 100;
-}
-.notif-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  cursor: pointer;
-  font-size: var(--text-sm);
-  border-bottom: 1px solid var(--color-border-light);
-}
-.notif-item:hover {
-  background: var(--color-bg);
-}
-.notif-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-text-muted);
-  flex-shrink: 0;
-}
-.notif-dot.warning {
-  background: #f59e0b;
-}
-.notif-dot.error {
-  background: #ef4444;
-}
-.notif-dot.info {
-  background: #2563eb;
-}
-.notif-dot.notice {
-  background: #8b5cf6;
-}
+/* Notifications（右上角提示图标已移除，相关样式一并清理） */
 .hamburger {
   display: none;
   font-size: 20px;
@@ -513,12 +423,6 @@ function onNavClick(key) {
   cursor: pointer;
   padding: 8px;
   margin-right: 4px;
-}
-.bell-icon {
-  font-size: 18px;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  padding: 8px;
 }
 .sidebar-overlay {
   display: none;

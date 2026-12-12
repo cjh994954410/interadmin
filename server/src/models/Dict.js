@@ -9,6 +9,8 @@ const dictSchema = new mongoose.Schema(
     banks: [String],
     erpVendors: [String],
     apiFunctions: [String],
+    // 业务知识库「分类」下拉可选项（如：对公 / 个贷）
+    knowledgeCategories: { type: [String], default: ["对公", "个贷"] },
   },
   { timestamps: true },
 );

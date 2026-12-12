@@ -215,11 +215,15 @@ router.delete(
 );
 
 // 上传：先鉴权再落盘，避免无权限用户写文件
-async function requireKnowledgeEditor(req, res, next) {
+// 知识库/部署手册共用上传接口，任一编辑权限即可
+async function requireAnyEditor(req, res, next) {
   try {
-    if (!(await canEditType(req.userId, "knowledge"))) {
-      return response.fail(res, "权限不足", 403);
-    }
+    const permissions = await getUserPermissions(req.userId);
+    const allowed =
+      atLeast(permissions, "admin", "edit") ||
+      atLeast(permissions, "manual", "edit") ||
+      atLeast(permissions, "knowledge", "edit");
+    if (!allowed) return response.fail(res, "权限不足", 403);
     next();
   } catch (err) {
     logger.error("Upload permission check failed", { error: err.message });
@@ -231,12 +235,17 @@ async function requireKnowledgeEditor(req, res, next) {
 router.post(
   "/upload",
   auth,
-  requireKnowledgeEditor,
+  requireAnyEditor,
   (req, res, next) => {
     upload.single("file")(req, res, (err) => {
       if (err) {
-        logger.warn("Upload rejected", { error: err.message });
-        return response.fail(res, err.message || "上传失败", 400);
+        // multer 的错误信息是英文，转成可读的中文提示
+        let msg = err.message || "上传失败";
+        if (err.code === "LIMIT_FILE_SIZE") {
+          msg = "图片超过 5MB，请压缩后再上传";
+        }
+        logger.warn("Upload rejected", { error: err.message, code: err.code });
+        return response.fail(res, msg, 400);
       }
       next();
     });

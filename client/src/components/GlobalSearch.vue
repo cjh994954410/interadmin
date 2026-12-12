@@ -1,5 +1,5 @@
 <template>
-  <div class="global-search" ref="rootRef">
+  <!-- <div class="global-search" ref="rootRef">
     <div
       class="search-capsule"
       :class="{ focused: isFocused }"
@@ -64,7 +64,7 @@
         </template>
       </div>
     </Transition>
-  </div>
+  </div> -->
 </template>
 
 <script setup>

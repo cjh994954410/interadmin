@@ -180,9 +180,10 @@ export const manual = {
   upload: (file) => {
     const fd = new FormData();
     fd.append("file", file);
-    return client.post("/manual/upload", fd, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    // 注意：不要手动设置 Content-Type。浏览器/axios 会自动补上
+    // `multipart/form-data; boundary=...`；手动设置会丢失 boundary，
+    // 导致后端 multer 报 "Multipart: Boundary not found"（上传失败）。
+    return client.post("/manual/upload", fd);
   },
 };
 
