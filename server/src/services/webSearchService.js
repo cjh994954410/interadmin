@@ -9,6 +9,7 @@ const BAIDU_HOME = "https://www.baidu.com/";
 const BAIDU_SEARCH = "https://www.baidu.com/s";
 const BING_SEARCH = "https://www.bing.com/search";
 const TIMEOUT_MS = 15000;
+const PAGE_TIMEOUT_MS = 8000;
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
@@ -25,8 +26,18 @@ let baiduCookieAt = 0;
 const COOKIE_TTL_MS = 30 * 60 * 1000;
 
 // 搜索结果缓存，避免同一问题反复抓取
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const EMPTY_CACHE_TTL_MS = 2 * 60 * 1000; // 无结果的短期缓存，避免连续轰击被反爬
 const cache = new Map();
+
+// 百度请求节流：两次请求至少间隔 1.2 秒，降低被限流概率
+const MIN_INTERVAL_MS = 1200;
+let lastBaiduAt = 0;
+async function throttleBaidu() {
+  const wait = MIN_INTERVAL_MS - (Date.now() - lastBaiduAt);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastBaiduAt = Date.now();
+}
 
 const ENTITY_MAP = {
   "&amp;": "&",
@@ -105,6 +116,17 @@ function needsWebSearch(message) {
     return true;
   // 时效性信息
   if (/(今天|现在|最新|最近).*(新闻|汇率|天气|价格|政策|公告)/.test(text)) return true;
+  // 人事/职务类：人员变动频繁，模型知识容易过期
+  if (
+    /(行长|董事长|总裁|总经理|主席|总统|首相|首席执行官|ceo|法定代表人|董事|负责人)/i.test(
+      text,
+    ) &&
+    /(现任|现在|目前|最新|新任|是谁|谁担任|何人|叫什么|哪位)/.test(text)
+  )
+    return true;
+  // 泛问「现在/目前/最新 + 是谁」
+  if (/(现在|目前|最新|现任)/.test(text) && /(是谁|谁担任|何人|哪位)/.test(text))
+    return true;
   return false;
 }
 
@@ -117,7 +139,15 @@ function formatSearchContext(results) {
   const list = Array.isArray(results) ? results : [];
   if (!list.length) return "";
   return list
-    .map((r, i) => `${i + 1}. ${r.title}\n   链接：${r.link}\n   摘要：${r.snippet}`)
+    .map((r, i) => {
+      const lines = [
+        `${i + 1}. ${r.title}`,
+        `   链接：${r.link}`,
+        `   摘要：${r.snippet}`,
+      ];
+      if (r.pageText) lines.push(`   正文节选：${r.pageText}`);
+      return lines.join("\n");
+    })
     .join("\n");
 }
 
@@ -142,6 +172,46 @@ function formatSources(results) {
  * @returns {Promise<Array<{title:string,link:string,snippet:string}>>}
  */
 /**
+ * 清洗一段可能被截断的 HTML：去掉脚本/样式、残缺标签，返回纯文本。
+ * @param {string} fragment
+ * @returns {string}
+ */
+function cleanHtmlFragment(fragment) {
+  let s = String(fragment || "");
+  s = s
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+  // 片段可能从标签中间开始/结束，先去掉残缺部分，避免把属性文本当正文
+  s = s.replace(/^[^<>]*>/, " ").replace(/<[^<>]*$/, " ");
+  s = s.replace(/<[^>]*>/g, " ");
+  return decodeEntities(s).replace(/\s+/g, " ").trim();
+}
+
+// 百度结果页里的噪音模块（笔记、相关搜索、图片等）
+const SERP_NOISE = /(百度图片|百度视频|百度音乐|相关搜索|大家还在搜|精选笔记|相关推荐|热门推荐)/;
+
+// 百度自身域名/广告中转，不能作为来源或正文抓取目标
+const INTERNAL_HOST =
+  /(baidu\.com|baidu\.php|recommend_list|nourl\.ubs|ada\.baidu|hao123)/i;
+
+/**
+ * 从结果块附近挑选来源 URL：优先百度的 mu 真实地址（便于引用与抓正文），
+ * 拿不到时退回锚点链接（百度中转链，用户仍可点击访问）。
+ * @param {string} windowHtml
+ * @param {string} anchorHref
+ * @returns {string}
+ */
+function pickRealUrl(windowHtml, anchorHref) {
+  const mus = [...String(windowHtml).matchAll(/mu="(https?:\/\/[^"]+)"/g)]
+    .map((m) => decodeEntities(m[1]))
+    .filter((u) => !INTERNAL_HOST.test(u));
+  if (mus.length) return mus[0];
+  const href = decodeEntities(String(anchorHref || ""));
+  if (/^https?:\/\//i.test(href)) return href;
+  return "";
+}
+
+/**
  * 解析百度搜索结果页。
  * @param {string} html
  * @param {number} [limit]
@@ -149,21 +219,61 @@ function formatSources(results) {
  */
 function parseBaiduHtml(html, limit = 5) {
   const out = [];
+  const seen = new Set();
   const re = /<h3[^>]*>([\s\S]*?)<\/h3>/gi;
   let m;
   while ((m = re.exec(html)) && out.length < limit) {
     const block = m[1];
     const a = block.match(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!a) continue;
-    const link = decodeEntities(a[1]);
     const title = stripTags(a[2]);
-    if (!title || !/^https?:\/\//i.test(link)) continue;
-    // 摘要：取 h3 之后的文本片段
-    const after = html.slice(re.lastIndex, re.lastIndex + 1500);
-    const snippet = stripTags(after).slice(0, 220);
+    if (!title || title.length < 4) continue;
+    if (SERP_NOISE.test(title)) continue;
+
+    // 真实来源地址（mu 属性优先），顺带取整段文本作为摘要来源
+    const windowHtml = html.slice(
+      Math.max(0, m.index - 400),
+      re.lastIndex + 3000,
+    );
+    const link = pickRealUrl(windowHtml, a[1]);
+    if (!link) continue;
+    if (seen.has(link)) continue;
+    seen.add(link);
+
+    const snippet = cleanHtmlFragment(windowHtml).slice(0, 400);
     out.push({ title, link, snippet });
   }
   return out;
+}
+
+/**
+ * 抓取结果页正文（前 N 字），用于补充摘要不足的情况。
+ * @param {string} url
+ * @param {number} [maxChars]
+ * @returns {Promise<string>}
+ */
+async function fetchPageText(url, maxChars = 1200) {
+  const target = String(url || "");
+  if (!/^https?:\/\//i.test(target)) return "";
+  // 百度中转/广告页没有正文价值，直接跳过
+  if (INTERNAL_HOST.test(target)) return "";
+  try {
+    const res = await fetch(target, {
+      headers: COMMON_HEADERS,
+      redirect: "follow",
+      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+    });
+    if (!res.ok) return "";
+    const type = res.headers.get("content-type") || "";
+    if (!/text\/html|text\/plain/i.test(type)) return "";
+    const html = await res.text();
+    if (looksBlocked(html)) return "";
+    const text = cleanHtmlFragment(html.slice(0, 300000));
+    if (text.length < 60) return "";
+    return text.slice(0, maxChars);
+  } catch (_) {
+    return "";
+  }
 }
 
 /**
@@ -199,6 +309,7 @@ function looksBlocked(html) {
 
 async function searchBaidu(query, limit) {
   for (let attempt = 0; attempt < 2; attempt++) {
+    await throttleBaidu();
     const cookie = await getBaiduCookie(attempt > 0);
     const url =
       BAIDU_SEARCH +
@@ -251,6 +362,26 @@ async function searchBing(query, limit) {
 }
 
 /**
+ * 过滤噪音结果（百度图片/视频等）并按标题去重。
+ * @param {Array<{title:string,link:string,snippet:string}>} results
+ * @returns {Array<{title:string,link:string,snippet:string}>}
+ */
+function cleanResults(results) {
+  const list = Array.isArray(results) ? results : [];
+  const seen = new Set();
+  return list.filter((r) => {
+    const link = String(r.link || "");
+    const title = String(r.title || "");
+    if (/(image|video|music)\.baidu\.com/i.test(link)) return false;
+    if (/^(百度图片|百度视频|百度音乐)/.test(title)) return false;
+    const key = title.replace(/\s+/g, "").slice(0, 20);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * 执行联网搜索：百度优先，Bing 兜底；失败返回空数组（不抛错）。
  * @param {string} query
  * @param {{limit?:number, timeout?:number}} [opts]
@@ -263,13 +394,33 @@ async function searchWeb(query, opts = {}) {
 
   const cacheKey = cleaned + "|" + limit;
   const hit = cache.get(cacheKey);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.items;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.items;
 
   let items = await searchBaidu(cleaned, limit);
   if (!items.length) items = await searchBing(cleaned, limit);
 
-  const finalItems = filterRelevant(items, cleaned).slice(0, limit);
-  cache.set(cacheKey, { at: Date.now(), items: finalItems });
+  // 先过滤无关结果，再剔除图片/视频噪音并按标题去重
+  const finalItems = cleanResults(filterRelevant(items, cleaned)).slice(
+    0,
+    limit,
+  );
+
+  // 摘要通常只有几十字，抓取前 2 条结果页正文作为补充（失败不影响整体）
+  if (opts.fetchPages !== false && finalItems.length) {
+    const targets = finalItems.slice(0, 2);
+    await Promise.all(
+      targets.map(async (item) => {
+        const text = await fetchPageText(item.link, 1200);
+        if (text) item.pageText = text;
+      }),
+    );
+  }
+
+  cache.set(cacheKey, {
+    at: Date.now(),
+    items: finalItems,
+    ttl: finalItems.length ? CACHE_TTL_MS : EMPTY_CACHE_TTL_MS,
+  });
   return finalItems;
 }
 
@@ -315,6 +466,11 @@ function buildSearchQuery(message) {
       /(位于哪里|位于哪儿|位于哪|在哪里|在哪儿|在哪|什么地方|是什么|是多少|多少|怎么样|如何)/g,
       " ",
     )
+    // 时间/疑问修饰词会稀释检索词，去掉但保留职务等实体
+    .replace(
+      /(现在的|目前的|最新的|现任的|是谁|谁担任|是什么人|是哪位|哪位|现任|现在|目前|最新)/g,
+      " ",
+    )
     .replace(/\s+/g, " ")
     .trim();
 
@@ -323,6 +479,14 @@ function buildSearchQuery(message) {
   if (/(地址|位于|在哪|哪里|哪儿|位置)/.test(original)) intents.push("地址");
   if (/(电话|联系方式|热线)/.test(original)) intents.push("电话");
   if (/(营业时间|几点|开门|关门)/.test(original)) intents.push("营业时间");
+  // 人事职务类补「现任」，提高时效性结果的召回
+  if (
+    /(行长|董事长|总裁|总经理|主席|总统|首相|首席执行官|ceo|法定代表人|负责人)/i.test(
+      original,
+    ) &&
+    /(现在|目前|现任|最新|是谁|谁担任|哪位)/.test(original)
+  )
+    intents.push("现任");
 
   const existing = q;
   intents.forEach((w) => {
@@ -372,12 +536,15 @@ function filterRelevant(results, query) {
 module.exports = {
   decodeEntities,
   stripTags,
+  cleanHtmlFragment,
   parseBingRss,
   parseBaiduHtml,
+  fetchPageText,
   needsWebSearch,
   buildSearchQuery,
   extractQueryTokens,
   filterRelevant,
+  cleanResults,
   formatSearchContext,
   formatSources,
   formatWebOnlyAnswer,

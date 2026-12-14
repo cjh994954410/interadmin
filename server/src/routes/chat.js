@@ -23,7 +23,11 @@ const MAX_HISTORY = 20;
 const SYSTEM_PROMPT_BASE =
   "You are an AI assistant for the InterAdmin internal management system.\n\n## Domain Knowledge\n" +
   knowledgeText +
-  "\n\n## Guidelines\n- 外部事实（人物、地址、电话、政策、时事、价格等）必须以「联网参考资料」为准，并注明信息来源\n- 不要编造事实；资料不足或相互冲突时，明确说明无法确认\n- Be concise and professional, use lists and tables where appropriate\n- Reference API endpoints and error codes accurately\n- Respond in Chinese";
+  "\n\n## Guidelines\n- 外部事实以「联网参考资料」为准并注明来源；资料不足时可用通用知识补充，但必须标注「未经联网核实」\n" +
+  "- **不要以「无法确认」作为主要回答**：先给出你能提供的信息（区间、量级、常见做法、判断依据、查询渠道），再说明不确定的地方\n" +
+  "- 具体数字可以给区间或量级估计，但要标明是估计值\n" +
+  "- 只有在完全无从下手时才说无法确认，且必须同时给出可执行的下一步建议\n" +
+  "- Be concise and professional, use lists and tables where appropriate\n- Reference API endpoints and error codes accurately\n- Respond in Chinese";
 
 /**
  * 每次请求动态构造系统提示词：注入服务器当前时间与联网参考资料。
@@ -40,8 +44,19 @@ function buildSystemPrompt(opts = {}) {
     prompt +=
       "\n\n## 联网参考资料（实时搜索结果，可能过时或不准确）\n" +
       opts.webContext +
-      "\n\n回答要求：凡涉及外部事实（地址、电话、人事、政策、时效信息等），优先且仅依据上面参考资料作答，并在答案中注明来源；" +
-      "若资料之间不一致，请如实指出差异；资料不足以回答时，直接说明无法确认，不要编造。";
+      "\n\n回答要求：\n" +
+      "1. 凡涉及外部事实（地址、电话、人事、价格、政策等），优先依据上面参考资料作答，并注明来源；\n" +
+      "2. 若资料只覆盖了一部分，先用资料回答能确认的部分，再用你的通用知识补充完整，并标注「以下为通用知识补充，未经联网核实」；\n" +
+      "3. 若资料之间不一致，如实指出差异；\n" +
+      "4. 只有在确实无从判断时才说无法确认，不要因为资料不完整就直接拒答。";
+  } else {
+    prompt +=
+      "\n\n## 联网资料缺失\n" +
+      "本次未检索到可用的联网参考资料。请仍然基于你的通用知识正面回答用户问题：" +
+      "能给出区间/量级/常见做法/判断依据的就先说这些，并在开头用一句话标注" +
+      "「（以下内容基于模型通用知识，未经联网核实，仅供参考）」；" +
+      "随后再说明哪些部分需要用户自行核实以及核实渠道。" +
+      "禁止仅以「无法确认」「无法给出」作为整个回答。";
   }
   return prompt;
 }
@@ -81,20 +96,30 @@ async function generateReply(message, history, res) {
       apiKey: aiConfig.apiKey,
       url: aiConfig.apiUrl,
       model: aiConfig.model,
-      maxTokens: 4096,
+      // 推理模型（deepseek-v4-pro）的思考过程也消耗 token，预留足够额度
+      maxTokens: 8192,
       timeout: 90000,
+      // 推理模型（deepseek-v4-pro）思考会消耗大量 token 与时间：
+      // 实测思考开→27~55s，关闭→5~10s 且正文质量相当，故默认关闭。
+      reasoningEffort: "none",
       // 末尾追加参考来源链接，避免模型漏引
       suffix: formatSources(webResults),
     };
 
-    // 网络抖动/超时/5xx 重试一次；密钥/余额类 4xx 不重试
+    // 网络抖动/超时/5xx/空响应重试一次；密钥/余额类 4xx 不重试
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const fullReply = await streamLLM(messages, res, llmOpts);
         if (fullReply !== null) return fullReply;
-        failureReason = "大模型返回异常（空响应）";
-        break;
+        // 空响应（推理吃光 token）→ 提额度后再试一次
+        failureReason = "大模型返回空内容（推理占用 token 过多）";
+        const canRetry = !res.headersSent && attempt < maxAttempts;
+        logger.warn("LLM 空响应", { attempt, willRetry: canRetry });
+        if (!canRetry) break;
+        llmOpts.maxTokens = 16384;
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
       } catch (err) {
         failureReason = err.message || "大模型调用失败";
         const status = (/LLM API error (\d{3})/.exec(failureReason) || [])[1];

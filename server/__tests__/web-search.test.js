@@ -10,6 +10,7 @@ const {
   formatSearchContext,
   formatSources,
   formatWebOnlyAnswer,
+  cleanResults,
 } = require("../src/services/webSearchService");
 
 const SAMPLE_RSS = `<?xml version="1.0" encoding="utf-8" ?>
@@ -89,6 +90,17 @@ describe("联网意图判断", () => {
     expect(needsWebSearch("")).toBe(false);
     expect(needsWebSearch(null)).toBe(false);
   });
+
+  it("人事职务类问题需要联网（人员变动频繁）", () => {
+    expect(needsWebSearch("交通银行现在的总行长是谁？")).toBe(true);
+    expect(needsWebSearch("现任美国总统是谁")).toBe(true);
+    expect(needsWebSearch("目前这家公司的法定代表人是谁")).toBe(true);
+  });
+
+  it("「现在/最新 + 是谁」类问题需要联网", () => {
+    expect(needsWebSearch("现在交行的行长是谁")).toBe(true);
+    expect(needsWebSearch("最新一届领导班子是谁")).toBe(true);
+  });
 });
 
 describe("搜索词清洗", () => {
@@ -110,6 +122,23 @@ describe("搜索词清洗", () => {
   it("营业时间类问题补关键词", () => {
     const q = buildSearchQuery("香蜜支行营业时间几点");
     expect(q).toContain("营业时间");
+  });
+
+  it("人事类问题去掉「是谁/现任」并补「现任」", () => {
+    const q = buildSearchQuery("交通银行现在的总行长是谁？");
+    expect(q).toContain("交通银行");
+    expect(q).toContain("行长");
+    expect(q).not.toContain("是谁");
+    expect(q).toContain("现任");
+  });
+
+  it("「现任美国总统是谁」这类问题也能清洗干净", () => {
+    const q = buildSearchQuery("现任美国总统是谁");
+    expect(q).toContain("美国总统");
+    expect(q).not.toContain("是谁");
+    // 清洗后按意图补回「现任」，提高时效性结果召回
+    expect(q).toContain("现任");
+    expect(q).toBe("美国总统 现任");
   });
 
   it("空输入返回空字符串", () => {
@@ -160,6 +189,31 @@ describe("百度结果页解析", () => {
   it("按 limit 截断，空输入返回空数组", () => {
     expect(parseBaiduHtml(SAMPLE, 1)).toHaveLength(1);
     expect(parseBaiduHtml("")).toEqual([]);
+  });
+});
+
+describe("结果清洗", () => {
+  it("过滤百度图片/视频等噪音", () => {
+    const keep = cleanResults([
+      { title: "现任美国总统是谁 - 百度图片", link: "https://image.baidu.com/x", snippet: "" },
+      { title: "美国总统_百度百科", link: "http://www.baidu.com/link?url=a", snippet: "现任" },
+    ]);
+    expect(keep).toHaveLength(1);
+    expect(keep[0].title).toContain("美国总统");
+  });
+
+  it("按标题去重，保留第一条", () => {
+    const keep = cleanResults([
+      { title: "交通银行 - 交银金融网", link: "http://a", snippet: "1" },
+      { title: "交通银行 - 交银金融网", link: "http://b", snippet: "2" },
+    ]);
+    expect(keep).toHaveLength(1);
+    expect(keep[0].link).toBe("http://a");
+  });
+
+  it("空输入返回空数组", () => {
+    expect(cleanResults([])).toEqual([]);
+    expect(cleanResults(null)).toEqual([]);
   });
 });
 

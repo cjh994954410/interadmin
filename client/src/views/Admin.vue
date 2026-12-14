@@ -25,9 +25,6 @@
       <a-tab-pane key="config" tab="系统配置">
         <SysConfigEditor ref="sysConfigRef" />
       </a-tab-pane>
-      <a-tab-pane key="ai" tab="AI 助手">
-        <AiConfigEditor />
-      </a-tab-pane>
       <a-tab-pane key="updates" tab="更新日志">
         <UpdateLog />
       </a-tab-pane>
@@ -46,7 +43,6 @@ import DictManager from "@/components/admin/DictManager.vue";
 import LogViewer from "@/components/admin/LogViewer.vue";
 import RecycleBin from "@/components/admin/RecycleBin.vue";
 import SysConfigEditor from "@/components/admin/SysConfigEditor.vue";
-import AiConfigEditor from "@/components/admin/AiConfigEditor.vue";
 import UpdateLog from "@/components/admin/UpdateLog.vue";
 
 const router = useRouter();

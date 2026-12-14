@@ -62,6 +62,12 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: "/ai-config",
+    name: "AiConfigPage",
+    component: () => import("@/views/AiConfig.vue"),
+    meta: { requiresAuth: true },
+  },
+  {
     path: "/manual",
     name: "Manual",
     component: () => import("@/views/Manual.vue"),

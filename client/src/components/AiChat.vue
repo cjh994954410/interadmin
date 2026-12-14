@@ -92,7 +92,7 @@
           >
             <div class="msg-content" v-html="renderMsg(msg.content)" />
           </div>
-          <div v-if="loading" class="chat-loading">AI 正在思考...</div>
+          <div v-if="loading" class="chat-loading">{{ thinking || "AI 正在思考..." }}</div>
         </div>
 
         <!-- Input -->
@@ -139,6 +139,8 @@ const visible = ref(false);
 const input = ref("");
 const messages = ref([]);
 const loading = ref(false);
+// 推理模型的思考提示（后端 SSE 推送 { thinking }）
+const thinking = ref("");
 const bodyRef = ref(null);
 
 const canShow = computed(() => auth.userLoaded);
@@ -157,6 +159,7 @@ async function send() {
   const aiIdx = messages.value.length;
   messages.value.push({ role: "assistant", content: "" });
   loading.value = true;
+  thinking.value = "";
   scrollDown();
 
   try {
@@ -192,7 +195,14 @@ async function send() {
           if (data === "[DONE]") continue;
           try {
             const parsed = JSON.parse(data);
+            if (parsed.thinking) {
+              // 推理模型开始思考：先给出可见提示，避免长时间空白
+              thinking.value = parsed.thinking;
+              scrollDown();
+              continue;
+            }
             if (parsed.c) {
+              thinking.value = "";
               messages.value[aiIdx].content += parsed.c;
               scrollDown();
             }

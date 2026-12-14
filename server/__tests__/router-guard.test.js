@@ -45,6 +45,18 @@ describe("路由守卫 resolveNavigation", () => {
     expect(routePermMap.Profile).toBeUndefined();
   });
 
+  it("AI 助手不受模块权限控制（不做权限映射）", () => {
+    expect(routePermMap.AiConfigPage).toBeUndefined();
+    const user = { permissions: perms({ dashboard: "hidden", admin: "hidden" }) };
+    expect(
+      resolveNavigation({
+        to: { name: "AiConfigPage", path: "/ai-config", requiresAuth: true },
+        isLoggedIn: true,
+        user,
+      }),
+    ).toBeNull();
+  });
+
   it("未登录访问受保护页 → Login", () => {
     expect(
       resolveNavigation({ to: KB, isLoggedIn: false, user: null }),

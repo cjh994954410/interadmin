@@ -72,10 +72,25 @@ async function streamLLM(messages, res, opts = {}) {
       model: opts.model || getModel(),
       messages,
       temperature: opts.temperature ?? 0.3,
-      max_tokens: opts.maxTokens || 4096,
+      max_tokens: opts.maxTokens || 8192,
       stream: true,
+      // 推理模型可控制思考强度；不传则由服务端默认
+      ...(opts.reasoningEffort
+        ? { reasoning_effort: opts.reasoningEffort }
+        : {}),
     }),
     signal: AbortSignal.timeout(timeout),
+  });
+
+  // 记录「确实调用了远程模型」的可核对证据
+  const callStartedAt = Date.now();
+  const servedModel = fetchRes.headers.get("x-request-id") ? "" : "";
+  logger.info("LLM 调用", {
+    url,
+    requestedModel: opts.model || getModel(),
+    status: fetchRes.status,
+    requestId: fetchRes.headers.get("x-request-id") || servedModel || undefined,
+    messages: messages.length,
   });
 
   if (!fetchRes.ok) {
@@ -93,6 +108,8 @@ async function streamLLM(messages, res, opts = {}) {
   res.flushHeaders();
 
   let fullReply = "";
+  let reasoning = "";
+  let reasoningNotified = false;
   const reader = fetchRes.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -111,7 +128,20 @@ async function streamLLM(messages, res, opts = {}) {
           if (data === "[DONE]") continue;
           try {
             const parsed = JSON.parse(data);
-            const token = parsed.choices?.[0]?.delta?.content || parsed.c || "";
+            const delta = parsed.choices?.[0]?.delta || {};
+            // 推理模型（如 deepseek-v4-pro）会先输出 reasoning_content，
+            // 它是思考过程，不直接展示给用户，仅用于日志与空回答兜底。
+            if (delta.reasoning_content) {
+              reasoning += delta.reasoning_content;
+              // 首次进入推理阶段时提示前端「正在思考」，避免长时间空白
+              if (!reasoningNotified && !fullReply) {
+                reasoningNotified = true;
+                res.write(
+                  "data: " + JSON.stringify({ thinking: "正在思考…" }) + "\n\n",
+                );
+              }
+            }
+            const token = delta.content || parsed.c || "";
             if (token) {
               fullReply += token;
               res.write("data: " + JSON.stringify({ c: token }) + "\n\n");
@@ -126,11 +156,30 @@ async function streamLLM(messages, res, opts = {}) {
     reader.releaseLock();
   }
 
+  // 正文为空但模型确实产出了推理内容：说明 max_tokens 被思考过程耗尽，
+  // 返回 null 让上层重试/降级，而不是给用户一个空白回答。
+  if (!fullReply.trim()) {
+    if (reasoning.trim()) {
+      logger.warn("LLM 仅有推理内容、无正文", {
+        reasoningChars: reasoning.length,
+        model: opts.model || getModel(),
+      });
+      return null;
+    }
+  }
+
   // 可选：在结束前追加一段内容（如联网参考来源），保证前端能收到
   if (opts.suffix) {
     fullReply += opts.suffix;
     res.write("data: " + JSON.stringify({ c: opts.suffix }) + "\n\n");
   }
+
+  logger.info("LLM 调用完成", {
+    model: opts.model || getModel(),
+    elapsedMs: Date.now() - callStartedAt,
+    replyChars: fullReply.length,
+    reasoningChars: reasoning.length,
+  });
 
   res.write("data: [DONE]\n\n");
   res.end();

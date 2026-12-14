@@ -28,13 +28,15 @@
         </a>
         <div class="nav-divider" />
         <a
-          v-if="showAdmin"
-          :class="['nav-item', { active: currentKey === '/admin' }]"
-          href="/admin"
-          @click.prevent="onNavClick('/admin')"
+          v-for="item in utilityItems"
+          v-show="item.show"
+          :key="item.key"
+          :class="['nav-item', { active: currentKey === item.key }]"
+          :href="item.key"
+          @click.prevent="onNavClick(item.key)"
         >
-          <span class="nav-icon"><SettingOutlined /></span>
-          <span class="nav-label">系统管理</span>
+          <span class="nav-icon"><component :is="iconMap[item.key]" /></span>
+          <span class="nav-label">{{ item.label }}</span>
         </a>
       </nav>
       <div class="sidebar-footer">
@@ -109,7 +111,7 @@ import { useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "../stores/useAuth";
 import AiChat from "./AiChat.vue";
 import GlobalSearch from "./GlobalSearch.vue";
-import { MENU_ITEMS } from "@/config/menu";
+import { MENU_ITEMS, UTILITY_ITEMS } from "@/config/menu";
 import {
   HomeOutlined,
   FileTextOutlined,
@@ -120,6 +122,7 @@ import {
   BankOutlined,
   ApiOutlined,
   SettingOutlined,
+  RobotOutlined,
   BookOutlined,
   ReadOutlined,
   MenuOutlined,
@@ -135,6 +138,7 @@ const iconMap = {
   "/partners": BankOutlined,
   "/erp": ApiOutlined,
   "/admin": SettingOutlined,
+  "/ai-config": RobotOutlined,
   "/manual": BookOutlined,
   "/knowledge": ReadOutlined,
 };
@@ -187,13 +191,13 @@ const pageTitles = {
   "/partners": "服务对接",
   "/erp": "ERP开发",
   "/admin": "系统管理",
+  "/ai-config": "AI 助手",
   "/manual": "部署使用手册",
   "/knowledge": "常见知识库",
 };
 const pageTitle = computed(() => pageTitles[route.path] || "InterAdmin");
 
 const perms = computed(() => auth.user?.permissions || {});
-const showAdmin = computed(() => perms.value.admin !== "hidden");
 
 const menuItems = computed(() => {
   const p = perms.value;
@@ -202,6 +206,16 @@ const menuItems = computed(() => {
     key: m.path,
     label: m.label,
     show: p[m.perm] !== "hidden",
+  }));
+});
+
+// 底部工具区（AI 助手 / 系统管理）：perm 为 null 表示不受权限控制
+const utilityItems = computed(() => {
+  const p = perms.value;
+  return UTILITY_ITEMS.map((m) => ({
+    key: m.path,
+    label: m.label,
+    show: !m.perm || p[m.perm] !== "hidden",
   }));
 });
 

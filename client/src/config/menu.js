@@ -64,6 +64,15 @@ export const MENU_ITEMS = [
 ];
 
 /**
+ * 侧边栏底部「工具区」菜单（与主导航用分隔线隔开）。
+ * perm 为 null 表示不受模块权限控制，始终显示（如 AI 助手）。
+ */
+export const UTILITY_ITEMS = [
+  { path: "/ai-config", label: "AI 助手", perm: null },
+  { path: "/admin", label: "系统管理", perm: "admin" },
+];
+
+/**
  * 回收站「选择模块」的可选清单：派生自上面的菜单数据源。
  * 规则与侧边栏一致 —— 权限为 hidden 的模块不展示；无回收数据的模块不进入。
  * @param {Record<string,string>|null|undefined} permissions

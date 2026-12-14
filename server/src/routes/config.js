@@ -42,8 +42,8 @@ router.get("/ai", auth, async (req, res) => {
   }
 });
 
-// PUT /api/config/ai — 保存 AI 助手配置（admin only）
-router.put("/ai", auth, requirePermission("admin", "edit"), async (req, res) => {
+// PUT /api/config/ai — 保存 AI 助手配置（登录用户均可修改，不受模块权限限制）
+router.put("/ai", auth, async (req, res) => {
   try {
     const updated = await saveAiConfig(req.body || {});
     await logAction(req.userId, "config", "update", `更新 AI 助手配置: ${updated.join(", ") || "无变更"}`, req.ip);
@@ -70,11 +70,10 @@ const defaults = {
   ringErpMax: { value: 300, description: "ERP客户数上限" },
 };
 
-// POST /api/config/ai/test — 用当前配置真实调用一次模型（admin only）
+// POST /api/config/ai/test — 用当前配置真实调用一次模型
 router.post(
   "/ai/test",
   auth,
-  requirePermission("admin", "edit"),
   async (req, res) => {
     const { callLLM } = require("../services/llmService");
     try {
