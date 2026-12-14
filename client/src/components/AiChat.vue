@@ -169,7 +169,8 @@ async function send() {
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
-      messages.value[aiIdx].content = "操作失败，请稍后重试";
+      messages.value[aiIdx].content =
+        errData.message || "AI 服务暂时不可用，请稍后重试";
       loading.value = false;
       return;
     }
@@ -202,7 +203,7 @@ async function send() {
       }
     }
   } catch (e) {
-    messages.value[aiIdx].content = "操作失败，请稍后重试";
+    messages.value[aiIdx].content = "网络异常，请检查连接后重试";
   } finally {
     loading.value = false;
   }

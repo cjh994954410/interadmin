@@ -3,6 +3,11 @@ const fs = require("fs");
 const path = require("path");
 const { auth, requirePermission, logAction } = require("../middleware/auth");
 const SystemConfig = require("../models/SystemConfig");
+const {
+  getAiConfig,
+  saveAiConfig,
+  maskApiKey,
+} = require("../services/aiConfigService");
 const response = require("../utils/response");
 const logger = require("../logger");
 const router = express.Router();
@@ -16,6 +21,37 @@ router.get("/updates", auth, (_req, res) => {
     response.success(res, data);
   } catch (err) {
     response.fail(res, "读取更新日志失败");
+  }
+});
+
+// GET /api/config/ai — 读取 AI 助手配置（密钥不返回明文，只返回是否已配置）
+router.get("/ai", auth, async (req, res) => {
+  try {
+    const cfg = await getAiConfig();
+    response.success(res, {
+      mode: cfg.mode,
+      apiUrl: cfg.apiUrl,
+      model: cfg.model,
+      apiKeySet: !!cfg.apiKey,
+      // 半掩码展示：仅暴露前后少量字符，不回传明文
+      apiKeyMasked: maskApiKey(cfg.apiKey),
+      webSearch: cfg.webSearch,
+    });
+  } catch (err) {
+    logger.error("获取 AI 配置失败", { error: err.message });
+    response.fail(res, "获取 AI 配置失败");
+  }
+});
+
+// PUT /api/config/ai — 保存 AI 助手配置（admin only）
+router.put("/ai", auth, requirePermission("admin", "edit"), async (req, res) => {
+  try {
+    const updated = await saveAiConfig(req.body || {});
+    await logAction(req.userId, "config", "update", `更新 AI 助手配置: ${updated.join(", ") || "无变更"}`, req.ip);
+    response.success(res, { message: "AI 配置已保存" });
+  } catch (err) {
+    logger.error("更新 AI 配置失败", { error: err.message });
+    response.fail(res, "更新 AI 配置失败");
   }
 });
 
@@ -34,6 +70,52 @@ const defaults = {
   ringActiveMax: { value: 300, description: "活跃客户数上限" },
   ringErpMax: { value: 300, description: "ERP客户数上限" },
 };
+
+// POST /api/config/ai/test — 用当前配置真实调用一次模型（admin only）
+router.post(
+  "/ai/test",
+  auth,
+  requirePermission("admin", "edit"),
+  async (req, res) => {
+    const { callLLM } = require("../services/llmService");
+    try {
+      const cfg = await getAiConfig();
+      if (!cfg.apiKey) {
+        return response.success(res, {
+          ok: false,
+          message: "尚未配置 API 密钥",
+        });
+      }
+      const started = Date.now();
+      const data = await callLLM(
+        [{ role: "user", content: "只回复两个字：正常" }],
+        {
+          apiKey: cfg.apiKey,
+          url: cfg.apiUrl,
+          model: cfg.model,
+          maxTokens: 16,
+          temperature: 0,
+          timeout: 20000,
+        },
+      );
+      const reply = String(
+        data?.choices?.[0]?.message?.content || "",
+      ).trim();
+      return response.success(res, {
+        ok: true,
+        latencyMs: Date.now() - started,
+        model: cfg.model,
+        reply: reply.slice(0, 50),
+      });
+    } catch (err) {
+      const message = String(err.message || "调用失败")
+        .replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-****")
+        .slice(0, 300);
+      logger.warn("AI 配置测试失败", { message });
+      return response.success(res, { ok: false, message });
+    }
+  },
+);
 
 // GET /api/config — get all config values
 router.get("/", auth, async (req, res) => {

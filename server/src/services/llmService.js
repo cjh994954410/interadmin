@@ -22,7 +22,7 @@ function getModel() {
  * Non-streaming LLM call. Returns parsed JSON response body.
  */
 async function callLLM(messages, opts = {}) {
-  const apiKey = getApiKey();
+  const apiKey = opts.apiKey || getApiKey();
   if (!apiKey) throw new Error("LLM_API_KEY not configured");
 
   const url = opts.url || getApiUrl();
@@ -56,7 +56,7 @@ async function callLLM(messages, opts = {}) {
  * Returns the full accumulated reply text.
  */
 async function streamLLM(messages, res, opts = {}) {
-  const apiKey = getApiKey();
+  const apiKey = opts.apiKey || getApiKey();
   if (!apiKey) throw new Error("LLM_API_KEY not configured");
 
   const url = opts.url || getApiUrl();
@@ -79,8 +79,12 @@ async function streamLLM(messages, res, opts = {}) {
   });
 
   if (!fetchRes.ok) {
-    logger.error("LLM stream error", { status: fetchRes.status });
-    return null;
+    const text = await fetchRes.text().catch(() => "");
+    const masked = String(text).replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-****");
+    const reason = `LLM API error ${fetchRes.status}: ${masked.slice(0, 200)}`;
+    logger.error("LLM stream error", { status: fetchRes.status, reason });
+    // 抛出带原因的错误，便于上层把失败原因反馈给用户（而不是静默降级）
+    throw new Error(reason);
   }
 
   res.setHeader("Content-Type", "text/event-stream");
@@ -120,6 +124,12 @@ async function streamLLM(messages, res, opts = {}) {
     }
   } finally {
     reader.releaseLock();
+  }
+
+  // 可选：在结束前追加一段内容（如联网参考来源），保证前端能收到
+  if (opts.suffix) {
+    fullReply += opts.suffix;
+    res.write("data: " + JSON.stringify({ c: opts.suffix }) + "\n\n");
   }
 
   res.write("data: [DONE]\n\n");

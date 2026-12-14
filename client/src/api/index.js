@@ -141,6 +141,9 @@ export const configApi = {
   get: () => client.get("/config"),
   update: (data) => client.put("/config", data),
   getUpdates: () => client.get("/config/updates"),
+  getAi: () => client.get("/config/ai"),
+  updateAi: (data) => client.put("/config/ai", data),
+  testAi: () => client.post("/config/ai/test"),
 };
 
 // ==================== Recycle Bin ====================
