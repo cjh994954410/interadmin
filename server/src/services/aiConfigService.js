@@ -63,14 +63,12 @@ function normalizeAiConfig(dbValues = {}, env = {}) {
     ),
     apiUrl: normalizeApiUrl(db.llmApiUrl || e.LLM_API_URL || AI_DEFAULTS.apiUrl),
     model: String(db.llmModel || e.LLM_MODEL || AI_DEFAULTS.model),
-    // 是否允许联网查询（默认开启；显式配置为 off 时关闭）
-    webSearch: String(db.aiWebSearch || "on") !== "off",
   };
 }
 
 async function _readDb() {
   const records = await SystemConfig.find({
-    key: { $in: ["aiMode", "llmApiKey", "llmApiUrl", "llmModel", "aiWebSearch"] },
+    key: { $in: ["aiMode", "llmApiKey", "llmApiUrl", "llmModel"] },
   }).lean();
   const map = {};
   records.forEach((r) => {
@@ -81,7 +79,6 @@ async function _readDb() {
     llmApiKey: map.llmApiKey,
     llmApiUrl: map.llmApiUrl,
     llmModel: map.llmModel,
-    aiWebSearch: map.aiWebSearch,
   };
 }
 
@@ -116,13 +113,6 @@ async function saveAiConfig(payload = {}) {
   }
   if (typeof payload.apiKey === "string" && payload.apiKey.trim()) {
     sets.push({ key: "llmApiKey", value: payload.apiKey.trim(), description: "LLM API 密钥" });
-  }
-  if (typeof payload.webSearch === "boolean") {
-    sets.push({
-      key: "aiWebSearch",
-      value: payload.webSearch ? "on" : "off",
-      description: "AI 联网查询开关",
-    });
   }
   for (const s of sets) {
     await SystemConfig.findOneAndUpdate(

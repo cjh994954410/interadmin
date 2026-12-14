@@ -35,7 +35,6 @@ router.get("/ai", auth, async (req, res) => {
       apiKeySet: !!cfg.apiKey,
       // 半掩码展示：仅暴露前后少量字符，不回传明文
       apiKeyMasked: maskApiKey(cfg.apiKey),
-      webSearch: cfg.webSearch,
     });
   } catch (err) {
     logger.error("获取 AI 配置失败", { error: err.message });

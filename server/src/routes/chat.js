@@ -8,7 +8,6 @@ const { getAiConfig } = require("../services/aiConfigService");
 const { buildLocalAnswer, streamText } = require("../services/localAnswerService");
 const { formatNow } = require("../utils/timeInfo");
 const {
-  needsWebSearch,
   searchWeb,
   formatSearchContext,
   formatSources,
@@ -24,7 +23,7 @@ const MAX_HISTORY = 20;
 const SYSTEM_PROMPT_BASE =
   "You are an AI assistant for the InterAdmin internal management system.\n\n## Domain Knowledge\n" +
   knowledgeText +
-  "\n\n## Guidelines\n- 优先使用内部知识库回答；知识库未覆盖时可使用「联网参考资料」\n- 不要编造事实、地址、电话等具体信息\n- Be concise and professional, use lists and tables where appropriate\n- Reference API endpoints and error codes accurately\n- Respond in Chinese";
+  "\n\n## Guidelines\n- 外部事实（人物、地址、电话、政策、时事、价格等）必须以「联网参考资料」为准，并注明信息来源\n- 不要编造事实；资料不足或相互冲突时，明确说明无法确认\n- Be concise and professional, use lists and tables where appropriate\n- Reference API endpoints and error codes accurately\n- Respond in Chinese";
 
 /**
  * 每次请求动态构造系统提示词：注入服务器当前时间与联网参考资料。
@@ -39,10 +38,10 @@ function buildSystemPrompt(opts = {}) {
 
   if (opts.webContext) {
     prompt +=
-      "\n\n## 联网参考资料（Bing 搜索结果，可能过时或不准确）\n" +
+      "\n\n## 联网参考资料（实时搜索结果，可能过时或不准确）\n" +
       opts.webContext +
-      "\n\n回答要求：若内部知识库没有覆盖该问题，请使用上面参考资料作答，并在答案中注明信息来源；" +
-      "资料不足以回答时，直接说明无法确认，不要编造。";
+      "\n\n回答要求：凡涉及外部事实（地址、电话、人事、政策、时效信息等），优先且仅依据上面参考资料作答，并在答案中注明来源；" +
+      "若资料之间不一致，请如实指出差异；资料不足以回答时，直接说明无法确认，不要编造。";
   }
   return prompt;
 }
@@ -58,11 +57,13 @@ async function generateReply(message, history, res) {
   const aiConfig = await getAiConfig();
   const useLLM = aiConfig.mode === "llm" && !!aiConfig.apiKey;
 
-  // 联网检索（开关开启且问题需要时）
+  // 联网检索：只有「大模型」模式才联网（始终）；
+  // 「本地知识库」模式只查本地库，不联网。
   let webResults = [];
-  if (aiConfig.webSearch && needsWebSearch(message)) {
+  if (useLLM) {
     webResults = await searchWeb(message, { limit: 5 });
     logger.info("Web search", {
+      mode: aiConfig.mode,
       query: message.slice(0, 60),
       results: webResults.length,
     });
@@ -112,12 +113,26 @@ async function generateReply(message, history, res) {
     }
     // 已经开始向前端流式输出时无法回退
     if (res.headersSent) return null;
+
+    // 大模型失败：大模型模式不再回退本地知识库，
+    // 有联网结果就展示联网结果，否则明确报错。
+    const fallback =
+      webResults.length > 0
+        ? formatWebOnlyAnswer(webResults, { failureReason })
+        : [
+            `> ⚠️ 大模型调用失败：${String(failureReason || "未知错误").slice(0, 240)}`,
+            "",
+            "当前为「大模型」模式（始终联网查询），本次也未获取到联网检索结果。",
+            "请稍后重试；如需使用内部知识库回答，可临时切换为「本地知识库」模式。",
+          ].join("\n");
+    streamText(res, fallback);
+    return fallback;
   }
 
-  // 有联网结果时优先展示网络信息，否则用知识库检索
+  // 本地模式：联网结果优先，否则走本地知识库检索
   const localAnswer = webResults.length
-    ? formatWebOnlyAnswer(webResults, { failureReason })
-    : await buildLocalAnswer(message, { failureReason });
+    ? formatWebOnlyAnswer(webResults)
+    : await buildLocalAnswer(message, { llmConfigured: false });
   streamText(res, localAnswer);
   return localAnswer;
 }

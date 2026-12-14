@@ -45,7 +45,7 @@ const defaults = {
     "代发工资",
     "资金归集",
   ],
-  knowledgeCategories: ["对公", "个贷"],
+  knowledgeCategories: ["对公", "个贷", "营运", "普惠"],
 };
 
 // GET /api/dict

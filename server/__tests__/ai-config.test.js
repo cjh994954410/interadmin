@@ -47,12 +47,6 @@ describe("AI 配置归一化", () => {
     expect(c.model).toBe("deepseek-chat");
     expect(c.apiKey).toBe("");
   });
-
-  it("联网查询默认开启，显式 off 时关闭", () => {
-    expect(normalizeAiConfig({}, {}).webSearch).toBe(true);
-    expect(normalizeAiConfig({ aiWebSearch: "on" }, {}).webSearch).toBe(true);
-    expect(normalizeAiConfig({ aiWebSearch: "off" }, {}).webSearch).toBe(false);
-  });
 });
 
 describe("API 地址自动补全", () => {

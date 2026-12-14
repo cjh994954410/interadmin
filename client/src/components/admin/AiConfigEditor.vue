@@ -7,22 +7,11 @@
       </a-radio-group>
       <div style="margin-top: 8px; color: #8c8c8c; font-size: 12px">
         <template v-if="form.mode === 'local'">
-          使用内部知识库做关键词检索回答，无需联网，也不消耗 API 费用。
+          使用内部知识库做关键词检索回答，<strong>不联网</strong>，也不消耗 API 费用。
         </template>
         <template v-else>
-          调用外部大模型（DeepSeek 或兼容 OpenAI 接口）进行智能问答。
+          调用外部大模型进行智能问答，并<strong>始终联网查询</strong>（不检索本地知识库）。
         </template>
-      </div>
-    </a-card>
-
-    <a-card title="联网查询" size="small" style="margin-bottom: 16px">
-      <a-space>
-        <a-switch v-model:checked="form.webSearch" />
-        <span>允许联网查询</span>
-      </a-space>
-      <div style="margin-top: 8px; color: #8c8c8c; font-size: 12px">
-        开启后，遇到「网点地址 / 电话 / 营业时间 / 联网查一下」等问题时，会先用 Bing
-        搜索并把结果作为参考资料交给大模型，末尾附来源链接。知识库能回答的问题不受影响。
       </div>
     </a-card>
 
@@ -109,7 +98,6 @@ const form = reactive({
   apiUrl: "",
   model: "",
   apiKey: "",
-  webSearch: true,
 });
 
 function startEditKey() {
@@ -135,7 +123,6 @@ async function fetchConfig() {
     form.apiUrl = data.apiUrl || "";
     form.model = data.model || "";
     maskedKey.value = data.apiKeyMasked || "";
-    form.webSearch = data.webSearch !== false;
     form.apiKey = "";
     // 尚未配置密钥时，直接进入输入态
     editingKey.value = !maskedKey.value;
@@ -179,7 +166,6 @@ async function save() {  if (form.mode === "llm" && !form.apiKey.trim() && !mask
       model: form.model,
       // 留空表示不修改已保存的密钥
       apiKey: form.apiKey.trim(),
-      webSearch: form.webSearch,
     });
     message.success("AI 配置已保存，立即生效");
     await fetchConfig();

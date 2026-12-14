@@ -153,6 +153,7 @@ import { useDictStore } from "../stores/useDict";
 import {
   resolveKnowledgeCategories,
   buildCategoryOptions,
+  orderCategories,
   DEFAULT_KNOWLEDGE_CATEGORIES,
 } from "../utils/knowledgeCategories";
 
@@ -217,7 +218,15 @@ const previewContent = computed(() => {
 async function fetchManual() {
   try {
     const res = await api.manual.list("knowledge");
-    grouped.value = res.data?.grouped || res.grouped || {};
+    const rawGrouped = res.data?.grouped || res.grouped || {};
+    // 按字典顺序展示分类（对公 → 个贷 → 营运 → 普惠）
+    const ordered = {};
+    orderCategories(Object.keys(rawGrouped), knowledgeCategoryList.value).forEach(
+      (cat) => {
+        ordered[cat] = rawGrouped[cat];
+      },
+    );
+    grouped.value = ordered;
     flatSections.value = res.data?.sections || res.sections || [];
     const cats = Object.keys(grouped.value);
     if (cats.length && openCats.value.size === 0) {
